@@ -2,97 +2,182 @@
 const fa = (n) => Number(n || 0).toLocaleString('fa-IR');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CHANNEL_LABEL = { instagram: 'اینستاگرام', whatsapp: 'واتساپ', telegram: 'تلگرام', bale: 'بله', eitaa: 'ایتا', website: 'سایت', phone: 'تلفن' };
+const CHANNEL_COLOR = { instagram: 'linear-gradient(145deg,#f472b6,#9333ea)', whatsapp: 'linear-gradient(145deg,#4ade80,#15803d)', telegram: 'linear-gradient(145deg,#38bdf8,#0369a1)', bale: 'linear-gradient(145deg,#2dd4bf,#0f766e)', eitaa: 'linear-gradient(145deg,#fb923c,#c2410c)', website: 'linear-gradient(145deg,#818cf8,#4338ca)', phone: 'linear-gradient(145deg,#94a3b8,#475569)' };
 const STAGE_LABEL = { new: 'جدید', review: 'در حال بررسی', confirmed: 'تأییدشده', preparing: 'آماده‌سازی', baking: 'پخت', decorating: 'تزئین', ready: 'آماده', scheduled: 'زمان‌بندی', doing: 'در حال انجام', done: 'انجام‌شده', delivering: 'تحویل', shipped: 'ارسال‌شده', delivered: 'تحویل‌شده', cancelled: 'لغوشده' };
 let data = null; let tab = 'today';
 const main = document.getElementById('main');
-function toast(msg) { document.getElementById('toast').innerHTML = `<span>${esc(msg)}</span>`; setTimeout(() => document.getElementById('toast').innerHTML = '', 2600); }
+const channelBadge = (kind) => `<span class="badge">${CHANNEL_LABEL[kind] || esc(kind)}</span>`;
+const head = (title, sub) => `<div class="page-head"><div><h2>${title}</h2><p>${sub}</p></div></div>`;
+const empty = (text) => `<div class="card empty"><span class="logo3d" aria-hidden="true">✓</span>${text}</div>`;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.innerHTML = `<span>✓ ${esc(msg)}</span>`;
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => { t.innerHTML = ''; }, 2600);
+}
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
   const j = await r.json(); if (!r.ok) throw new Error(j.error || 'خطا'); return j;
 }
-async function load() { data = await api('/api/dashboard'); document.getElementById('shopName').textContent = data.shop.name; render(); }
+async function load() {
+  data = await api('/api/dashboard');
+  document.getElementById('shopName').textContent = data.shop.name;
+  render();
+}
+function primaryAction(o) {
+  if (o.payments.some((p) => p.status === 'pending_review')) return '';
+  if (['new', 'review'].includes(o.stage)) return `<button class="primary" onclick="stage(${o.id},'confirmed')">تأیید سفارش</button>`;
+  if (o.stage === 'confirmed') return `<button class="primary" onclick="stage(${o.id},'preparing')">شروع آماده‌سازی</button>`;
+  if (['preparing', 'baking', 'decorating', 'doing'].includes(o.stage)) return `<button class="primary" onclick="ship(${o.id})">ثبت ارسال</button>`;
+  if (!['delivered', 'cancelled'].includes(o.stage)) return `<button class="primary" onclick="stage(${o.id},'delivered')">تحویل شد</button>`;
+  return '';
+}
 function orderCard(o) {
   const f = o.financials;
+  const pending = o.payments.filter((p) => p.status === 'pending_review');
   return `<article class="card">
-    <div class="row"><strong>${esc(o.title)}</strong><span class="badge">${CHANNEL_LABEL[o.channel_kind] || o.channel_kind}</span>
-    <span class="badge">${STAGE_LABEL[o.stage] || o.stage}</span><span class="badge">ارسال: ${esc(o.shipping_status)}</span></div>
-    <p class="muted">اقدام بعدی: ${esc(o.next_action || '—')} · نسخه ${fa(o.current_version)}</p>
-    <p>مبلغ کل ${fa(f.total)} تومان · پرداخت‌شده ${fa(f.paid)} · <strong class="${f.balance > 0 ? 'warn' : ''}">مانده ${fa(f.balance)}</strong></p>
-    <div class="row">
-      <button onclick="stage(${o.id},'confirmed')">تأیید</button>
-      <button onclick="stage(${o.id},'preparing')">آماده‌سازی</button>
-      <button onclick="pay(${o.id})">ثبت پرداخت</button>
-      <button onclick="ship(${o.id})">ثبت ارسال</button>
-      <button onclick="stage(${o.id},'delivered')">تحویل شد</button>
-      <button onclick="stage(${o.id},'cancelled')">لغو</button>
+    <div class="order-top">
+      <div><div class="order-title">${esc(o.title)}</div>
+      <p class="next-action">اقدام بعدی: ${esc(o.next_action || '—')}</p></div>
+      <div class="row">${channelBadge(o.channel_kind)}<span class="badge">${STAGE_LABEL[o.stage] || esc(o.stage)}</span></div>
     </div>
-    ${o.payments.filter((p) => p.status === 'pending_review').map((p) => `<p class="warn">رسید ${fa(p.amount)} تومان در صف بررسی <button onclick="review(${p.id},'approved')">تأیید رسید</button> <button onclick="review(${p.id},'rejected')">رد</button></p>`).join('')}
+    <div class="money">
+      <div><span>مبلغ کل</span><b>${fa(f.total)} تومان</b></div>
+      <div><span>پرداخت‌شده</span><b>${fa(f.paid)}</b></div>
+      <div><span>مانده</span><b class="balance ${f.balance > 0 ? '' : 'paid'}">${f.balance > 0 ? fa(f.balance) + ' تومان' : 'تسویه ✓'}</b></div>
+      <div><span>نسخه سفارش</span><b>${fa(o.current_version)}</b></div>
+    </div>
+    ${pending.map((p) => `<div class="receipt"><span>رسید ${fa(p.amount)} تومان منتظر بررسی است</span><button class="primary" onclick="review(${p.id},'approved')">تأیید رسید</button><button class="ghost" onclick="review(${p.id},'rejected')">رد</button></div>`).join('')}
+    <div class="actions">${primaryAction(o)}<button onclick="pay(${o.id})">ثبت پرداخت</button></div>
+    <details class="more"><summary>اقدام‌های بیشتر</summary>
+      <div class="actions">
+        <button onclick="stage(${o.id},'confirmed')">تأیید</button>
+        <button onclick="stage(${o.id},'preparing')">آماده‌سازی</button>
+        <button onclick="ship(${o.id})">ثبت ارسال</button>
+        <button onclick="stage(${o.id},'delivered')">تحویل شد</button>
+        <button onclick="stage(${o.id},'cancelled')">لغو سفارش</button>
+        <span class="badge">ارسال: ${esc(o.shipping_status)}</span>
+      </div>
+    </details>
   </article>`;
 }
 function render() {
   if (!data) return;
+  main.style.animation = 'none'; void main.offsetWidth; main.style.animation = '';
   if (tab === 'today') {
     const q = data.queues;
-    main.innerHTML = `<div class="grid">
-      ${[['سفارش جدید', q.new], ['نیازمند بررسی', q.review], ['کار امروز', q.today], ['دیرکرد', q.overdue], ['بدهکاران', q.debtors]].map(([t, n]) => `<div class="card"><div class="big">${fa(n)}</div>${t}</div>`).join('')}
-      </div><h2>کانال‌ها</h2><div class="grid">${Object.values(data.byChannel).map((c) => `<div class="card"><strong>${c.label}</strong><p class="muted">${fa(c.orders)} سفارش · ${fa(c.conversations)} گفت‌وگو</p><p>${fa(c.sales)} تومان</p></div>`).join('')}</div>
-      <h2>آخرین سفارش‌ها</h2><div class="list">${data.orders.slice(0, 6).map(orderCard).join('') || '<p class="muted">سفارشی نیست</p>'}</div>`;
+    const attention = q.review + q.overdue;
+    main.innerHTML = `
+      <section class="hero"><div><h2>${attention ? `${fa(attention)} مورد نیازمند توجه` : 'همه‌چیز مرتب است ✓'}</h2>
+      <p>سفارش‌های همهٔ کانال‌ها، در یک صف واحد.</p></div>
+      <div class="hero-num">${fa(q.today)}<small>کار امروز</small></div></section>
+      <div class="queues">
+        ${[['سفارش جدید', q.new, ''], ['نیازمند بررسی', q.review, 'hot'], ['کار امروز', q.today, ''], ['دیرکرد', q.overdue, 'hot'], ['بدهکاران', q.debtors, '']]
+          .map(([t, n, cls]) => `<div class="queue ${cls}"><b>${fa(n)}</b><span>${t}</span></div>`).join('')}
+      </div>
+      <div class="section-title"><h3>کانال‌ها</h3><span class="line"></span></div>
+      <div class="channels">${Object.entries(data.byChannel).map(([kind, c]) => `
+        <div class="channel"><span class="dot" style="background:${CHANNEL_COLOR[kind] || CHANNEL_COLOR.website}">${esc((c.label || '?').slice(0, 1))}</span>
+        <div><strong>${esc(c.label)}</strong><small>${fa(c.orders)} سفارش · ${fa(c.sales)} تومان</small></div></div>`).join('')}</div>
+      <div class="section-title"><h3>آخرین سفارش‌ها</h3><span class="line"></span></div>
+      <div class="list">${data.orders.slice(0, 6).map(orderCard).join('') || empty('هنوز سفارشی ثبت نشده است.')}</div>`;
   } else if (tab === 'conversations') {
-    main.innerHTML = `<h2>صندوق گفت‌وگوی یکپارچه</h2><div class="list">${data.conversations.map((c) => `<article class="card">
-      <div class="row"><strong>${esc(c.customer_name || 'مشتری')}</strong><span class="badge">${CHANNEL_LABEL[c.channel_kind]}</span>${c.unread ? '<span class="badge warn">خوانده‌نشده</span>' : ''}<span class="badge">${esc(c.status)}</span></div>
-      <p>${esc(c.last_message || '')}</p><p class="muted">اقدام بعدی: ${esc(c.next_action || '—')}</p>
-      <button onclick="convert(${c.id})">تبدیل به سفارش</button></article>`).join('')}</div>
-      <h3>پاسخ‌های آماده</h3>${data.templates.map((t) => `<div class="card"><strong>${esc(t.title)}</strong><p>${esc(t.body)}</p></div>`).join('')}`;
+    main.innerHTML = `${head('گفت‌وگوها', 'همهٔ کانال‌ها در یک صندوق؛ هر گفت‌وگو یک مالک و یک اقدام بعدی دارد.')}
+      <div class="list">${data.conversations.map((c) => `<article class="card">
+        <div class="order-top"><div class="order-title">${esc(c.customer_name || 'مشتری')}</div>
+        <div class="row">${channelBadge(c.channel_kind)}${c.unread ? '<span class="badge warn">خوانده‌نشده</span>' : ''}</div></div>
+        <p>${esc(c.last_message || '')}</p>
+        <p class="next-action">اقدام بعدی: ${esc(c.next_action || '—')}</p>
+        <div class="actions"><button class="primary" onclick="convert(${c.id})">تبدیل به سفارش</button></div>
+      </article>`).join('') || empty('گفت‌وگویی نیست.')}</div>
+      <div class="section-title"><h3>پاسخ‌های آماده</h3><span class="line"></span></div>
+      <div class="grid">${data.templates.map((t) => `<div class="card"><strong>${esc(t.title)}</strong><p class="muted">${esc(t.body)}</p></div>`).join('')}</div>`;
   } else if (tab === 'orders') {
-    main.innerHTML = `<h2>سفارش‌ها</h2><div class="list">${data.orders.map(orderCard).join('')}</div>`;
+    main.innerHTML = `${head('سفارش‌ها', 'وضعیت اجرا، پرداخت و ارسال جدا از هم دیده می‌شوند.')}
+      <div class="list">${data.orders.map(orderCard).join('') || empty('سفارشی نیست.')}</div>`;
   } else if (tab === 'products') {
-    main.innerHTML = `<h2>محصولات و موجودی</h2><div class="grid">${data.products.map((p) => `<div class="card"><strong>${esc(p.name)}</strong>
-      <p>${fa(p.price)} تومان</p><p class="${p.low_stock ? 'danger' : 'muted'}">${p.stock == null ? 'بدون محدودیت موجودی' : `موجودی قابل فروش: ${fa(p.available)} از ${fa(p.stock)}`}</p>
-      ${p.variants.map((v) => `<span class="badge">${esc(v.label)}</span>`).join('')}</div>`).join('')}</div>`;
+    main.innerHTML = `${head('محصولات', 'موجودی قابل فروش، بعد از رزرو سفارش‌های در انتظار پرداخت.')}
+      <div class="grid">${data.products.map((p) => `<div class="card">
+        <div class="order-title">${esc(p.name)}</div>
+        <p><strong>${fa(p.price)} تومان</strong></p>
+        <p class="${p.low_stock ? 'danger' : 'muted'}">${p.stock == null ? 'بدون محدودیت موجودی' : `قابل فروش: ${fa(p.available)} از ${fa(p.stock)}${p.low_stock ? ' · کمبود موجودی' : ''}`}</p>
+        <div class="row">${p.variants.map((v) => `<span class="badge">${esc(v.label)}</span>`).join('')}</div>
+      </div>`).join('') || empty('محصولی نیست.')}</div>`;
   } else if (tab === 'shipping') {
     const list = data.orders.filter((o) => !['delivered', 'cancelled'].includes(o.stage));
-    main.innerHTML = `<h2>ارسال و برچسب</h2><div class="list">${list.map((o) => `<article class="card"><strong>${esc(o.title)}</strong>
-      <p class="muted">وضعیت ارسال: ${esc(o.shipping_status)} · کد رهگیری: ${esc(o.tracking_code || 'ثبت نشده')}</p>
-      <button onclick="ship(${o.id})">ثبت ارسال و کد رهگیری</button> <button onclick="window.print()">چاپ برچسب</button></article>`).join('') || '<p class="muted">موردی برای ارسال نیست</p>'}</div>`;
+    main.innerHTML = `${head('ارسال', 'ثبت ارسال، کد رهگیری و چاپ برچسب.')}
+      <div class="list">${list.map((o) => `<article class="card">
+        <div class="order-top"><div class="order-title">${esc(o.title)}</div>${channelBadge(o.channel_kind)}</div>
+        <p class="next-action">وضعیت: ${esc(o.shipping_status)} · کد رهگیری: ${esc(o.tracking_code || 'ثبت نشده')}</p>
+        <div class="actions"><button class="primary" onclick="ship(${o.id})">ثبت ارسال</button>
+        <button onclick="window.print()">چاپ برچسب</button></div>
+      </article>`).join('') || empty('موردی برای ارسال نیست.')}</div>`;
   } else if (tab === 'report') {
+    main.innerHTML = `${head('گزارش', 'خلاصهٔ فروش، دریافتی و مانده‌ها.')}<div class="skeleton short"></div>`;
     api('/api/report').then((r) => {
-      main.innerHTML = `<h2>گزارش</h2><div class="grid">
-        <div class="card"><div class="big">${fa(r.orders)}</div>سفارش فعال</div>
-        <div class="card"><div class="big">${fa(r.sales)}</div>فروش (تومان)</div>
-        <div class="card"><div class="big">${fa(r.received)}</div>دریافتی خالص</div>
-        <div class="card"><div class="big">${fa(r.debt)}</div>مانده بدهکاران</div></div>
-        <p><a href="/api/export.csv">دانلود خروجی CSV سفارش‌ها</a></p>
-        <h3>به تفکیک کانال</h3><table><tr><th>کانال</th><th>سفارش</th><th>فروش</th></tr>
-        ${Object.values(r.byChannel).map((c) => `<tr><td>${c.label}</td><td>${fa(c.orders)}</td><td>${fa(c.sales)}</td></tr>`).join('')}</table>`;
-    });
+      if (tab !== 'report') return;
+      main.innerHTML = `${head('گزارش', 'خلاصهٔ فروش، دریافتی و مانده‌ها.')}
+        <div class="grid">
+          <div class="card"><div class="big">${fa(r.orders)}</div><span class="muted">سفارش فعال</span></div>
+          <div class="card"><div class="big">${fa(r.sales)}</div><span class="muted">فروش (تومان)</span></div>
+          <div class="card"><div class="big">${fa(r.received)}</div><span class="muted">دریافتی خالص</span></div>
+          <div class="card"><div class="big">${fa(r.debt)}</div><span class="muted">مانده بدهکاران</span></div>
+        </div>
+        <p style="margin:20px 2px"><a href="/api/export.csv">دانلود خروجی CSV سفارش‌ها ↓</a></p>
+        <div class="section-title"><h3>به تفکیک کانال</h3><span class="line"></span></div>
+        <table><tr><th>کانال</th><th>سفارش</th><th>فروش</th></tr>
+        ${Object.values(r.byChannel).map((c) => `<tr><td>${esc(c.label)}</td><td>${fa(c.orders)}</td><td>${fa(c.sales)} تومان</td></tr>`).join('')}</table>`;
+    }).catch((e) => { main.innerHTML = `<p class="danger">${esc(e.message)}</p>`; });
   } else if (tab === 'settings') {
-    main.innerHTML = `<h2>تنظیمات</h2><div class="card"><p>نوع کسب‌وکار: ${esc(data.shop.business_type)}</p>
-      <p>مرحله‌ها: ${data.settings.stages.map((s) => `<span class="badge">${STAGE_LABEL[s] || s}</span>`).join('')}</p>
-      <p>فیلدهای سفارشی: ${data.settings.customFields.map((f) => `<span class="badge">${esc(f.label)}</span>`).join('') || '—'}</p></div>
-      <h3>تیم و نقش‌ها</h3><div class="list">${data.team.map((u) => `<div class="card">${esc(u.name)} <span class="badge">${esc(u.role)}</span></div>`).join('')}</div>
-      <h3>مشتریان یکپارچه</h3><div class="list">${data.customers.map((c) => `<div class="card">${esc(c.name)} <span class="muted">${esc(c.mobile)}</span></div>`).join('')}</div>`;
+    main.innerHTML = `${head('تنظیمات', 'قالب کسب‌وکار، مرحله‌ها و تیم.')}
+      <div class="card">
+        <p>نوع کسب‌وکار: <strong>${esc(data.shop.business_type)}</strong></p>
+        <p>مرحله‌ها<br><span class="row" style="margin-top:8px">${data.settings.stages.map((s) => `<span class="badge">${STAGE_LABEL[s] || esc(s)}</span>`).join('')}</span></p>
+        <p>فیلدهای سفارشی<br><span class="row" style="margin-top:8px">${data.settings.customFields.map((f) => `<span class="badge">${esc(f.label)}</span>`).join('') || '<span class="muted">—</span>'}</span></p>
+      </div>
+      <div class="section-title"><h3>تیم و نقش‌ها</h3><span class="line"></span></div>
+      <div class="grid">${data.team.map((u) => `<div class="card"><strong>${esc(u.name)}</strong><p><span class="badge">${esc(u.role)}</span></p></div>`).join('')}</div>
+      <div class="section-title"><h3>مشتریان یکپارچه</h3><span class="line"></span></div>
+      <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>`;
   }
 }
 window.stage = async (id, stage) => { await api(`/api/orders/${id}/stage`, { stage }); toast('وضعیت به‌روز شد'); load(); };
-window.review = async (id, decision) => { await api(`/api/payments/${id}/review`, { decision }); toast('رسید بررسی شد'); load(); };
+window.review = async (id, decision) => { await api(`/api/payments/${id}/review`, { decision }); toast(decision === 'approved' ? 'رسید تأیید شد' : 'رسید رد شد'); load(); };
 window.pay = async (id) => { const amount = Number(prompt('مبلغ پرداخت (تومان)')); if (!amount) return; await api(`/api/orders/${id}/payments`, { amount, method: 'card_to_card' }); toast('پرداخت در صف بررسی رسید ثبت شد'); load(); };
-window.ship = async (id) => { const trackingCode = prompt('کد رهگیری'); await api(`/api/orders/${id}/shipping`, { status: 'shipped', trackingCode }); toast('ارسال ثبت شد'); load(); };
-window.convert = async (id) => { const title = prompt('عنوان سفارش'); const amount = Number(prompt('مبلغ (تومان)')); if (!title) return; await api(`/api/conversations/${id}/convert`, { title, amount }); toast('گفت‌وگو به سفارش تبدیل شد'); load(); };
+window.ship = async (id) => { const trackingCode = prompt('کد رهگیری'); if (trackingCode === null) return; await api(`/api/orders/${id}/shipping`, { status: 'shipped', trackingCode }); toast('ارسال ثبت شد'); load(); };
+window.convert = async (id) => { const title = prompt('عنوان سفارش'); if (!title) return; const amount = Number(prompt('مبلغ (تومان)')); await api(`/api/conversations/${id}/convert`, { title, amount }); toast('گفت‌وگو به سفارش تبدیل شد'); load(); };
 document.getElementById('tabs').addEventListener('click', (e) => {
-  if (e.target.dataset.tab) { tab = e.target.dataset.tab; document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab)); render(); }
+  const btn = e.target.closest('[data-tab]');
+  if (!btn) return;
+  tab = btn.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  render();
 });
-document.getElementById('themeBtn').onclick = () => {
-  const dark = document.documentElement.dataset.theme !== 'dark';
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.getElementById('themeBtn').textContent = dark ? 'تم روشن' : 'تم تیره';
-};
+const themeBtn = document.getElementById('themeBtn');
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeBtn.textContent = theme === 'dark' ? '☀' : '◐';
+  try { localStorage.setItem('sefareshyar-theme', theme); } catch { /* private mode */ }
+}
+applyTheme((() => { try { return localStorage.getItem('sefareshyar-theme'); } catch { return null; } })()
+  || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 const dialog = document.getElementById('orderDialog');
-document.getElementById('newOrderBtn').onclick = () => dialog.showModal();
+document.getElementById('newOrderBtn').onclick = () => { dialog.showModal(); dialog.querySelector('input[name=title]').focus(); };
 document.getElementById('saveOrder').onclick = async (e) => {
   e.preventDefault();
-  const f = new FormData(document.getElementById('orderForm'));
-  await api('/api/orders', { title: f.get('title'), customerName: f.get('customerName'), mobile: f.get('mobile'),
-    channelKind: f.get('channelKind'), amount: Number(f.get('amount')), shippingFee: Number(f.get('shippingFee') || 0) });
-  dialog.close(); toast('سفارش ثبت شد'); load();
+  const btn = e.currentTarget;
+  btn.disabled = true; btn.textContent = 'در حال ثبت…';
+  try {
+    const f = new FormData(document.getElementById('orderForm'));
+    await api('/api/orders', { title: f.get('title'), customerName: f.get('customerName'), mobile: f.get('mobile'),
+      channelKind: f.get('channelKind'), amount: Number(f.get('amount')), shippingFee: Number(f.get('shippingFee') || 0) });
+    dialog.close(); document.getElementById('orderForm').reset();
+    toast('سفارش ثبت شد'); tab = 'orders';
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    load();
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; btn.textContent = 'ثبت سفارش'; }
 };
-load().catch((e) => { main.innerHTML = `<p class="danger">${esc(e.message)}</p>`; });
+load().catch((e) => { main.innerHTML = `<div class="card empty"><p class="danger">${esc(e.message)}</p></div>`; });
