@@ -318,12 +318,61 @@ function createDomain(db) {
     const id = Number(run('INSERT INTO reply_templates(shop_id,title,body) VALUES(?,?,?)', shopId, title, body).lastInsertRowid);
     return one('SELECT * FROM reply_templates WHERE id=?', id);
   }
+
+  function repeatOrder(shopId, orderId) {
+    const o = scoped('orders', shopId, orderId);
+    const customer = o.customer_id ? one('SELECT * FROM customers WHERE shop_id=? AND id=?', shopId, o.customer_id) : null;
+    const order = createOrder(shopId, { title: o.title, amount: o.amount, shippingFee: o.shipping_fee,
+      channelKind: o.channel_kind, customerName: customer?.name, mobile: customer?.mobile,
+      ownerUserId: o.owner_user_id, nextAction: 'تأیید سفارش تکراری', custom: JSON.parse(o.custom || '{}') });
+    event(shopId, 'order', order.id, 'repeated_from', { fromOrderId: orderId });
+    return order;
+  }
+  // Reminders/outbox: one row per order+kind+day, so a reminder never goes twice.
+  function generateReminders(shopId, today = new Date().toISOString().slice(0, 10)) {
+    needShop(shopId); releaseExpiredReservations(shopId);
+    const orders = q('SELECT * FROM orders WHERE shop_id=?', shopId);
+    let created = 0;
+    for (const o of orders) {
+      if (['delivered', 'cancelled'].includes(o.stage)) continue;
+      const f = financials(shopId, o.id);
+      const kinds = [];
+      if (o.due_at && o.due_at.slice(0, 10) < today) kinds.push('overdue');
+      else if (o.due_at && o.due_at.slice(0, 10) === today) kinds.push('due_today');
+      if (f.balance > 0) kinds.push('balance_due');
+      if (o.payments?.some?.((x) => x.status === 'pending_review')) kinds.push('receipt_review');
+      const pending = one("SELECT COUNT(*) c FROM payments WHERE shop_id=? AND order_id=? AND status='pending_review'", shopId, o.id).c;
+      if (pending && !kinds.includes('receipt_review')) kinds.push('receipt_review');
+      for (const kind of kinds) {
+        const r = run('INSERT OR IGNORE INTO outbox(shop_id,kind,entity_id,dedupe_key,payload) VALUES(?,?,?,?,?)',
+          shopId, kind, o.id, `${kind}:${o.id}:${today}`,
+          JSON.stringify({ orderId: o.id, title: o.title, balance: f.balance, dueAt: o.due_at, nextAction: o.next_action }));
+        created += Number(r.changes);
+      }
+    }
+    return { created, pending: q("SELECT * FROM outbox WHERE shop_id=? AND status='pending' ORDER BY id", shopId) };
+  }
+  // Daily financial audit: recompute every balance from payments; flag anomalies.
+  function financialAudit(shopId) {
+    needShop(shopId);
+    const issues = [];
+    for (const o of q('SELECT * FROM orders WHERE shop_id=?', shopId)) {
+      const f = financials(shopId, o.id);
+      if (f.paid - f.refunded > f.total) issues.push({ orderId: o.id, kind: 'overpaid', ...f });
+      if (f.refunded > f.paid) issues.push({ orderId: o.id, kind: 'refund_exceeds_paid', ...f });
+      if (o.stage === 'delivered' && f.balance > 0) issues.push({ orderId: o.id, kind: 'delivered_with_balance', ...f });
+    }
+    const dupReceipts = q(`SELECT receipt_hash, COUNT(*) c FROM payments WHERE shop_id=? AND receipt_hash IS NOT NULL
+      GROUP BY receipt_hash HAVING c>1`, shopId);
+    for (const d of dupReceipts) issues.push({ kind: 'duplicate_receipt', receiptHash: d.receipt_hash, count: d.c });
+    return { ok: issues.length === 0, issues, checkedAt: new Date().toISOString() };
+  }
   function receiptHash(buffer) { return crypto.createHash('sha256').update(buffer).digest('hex'); }
 
   return { db, q, one, run, tx, event, needShop, scoped, createShop, setSetting, getSetting, can, addTeamMember, upsertCustomer, addConversation,
     assignConversation, addProduct, getProduct, setCapacity, capacityStatus, createOrder,
     convertConversation, changeOrder, confirmVersion, addPayment, reviewPayment, refund,
     setStage, setShipping, releaseExpiredReservations, dashboard, report, exportCsv, addTemplate,
-    financials, receiptHash, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };
+    financials, receiptHash, repeatOrder, generateReminders, financialAudit, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };
 }
 module.exports = { createDomain, DomainError, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };

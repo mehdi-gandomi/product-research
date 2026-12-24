@@ -66,6 +66,11 @@ CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL, entity TEXT NOT NULL, entity_id INTEGER,
   type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS outbox(
+  id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL, kind TEXT NOT NULL,
+  entity_id INTEGER, dedupe_key TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(shop_id,dedupe_key));
 CREATE TABLE IF NOT EXISTS idempotency_keys(
   shop_id INTEGER NOT NULL, key TEXT NOT NULL, result TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(shop_id,key));

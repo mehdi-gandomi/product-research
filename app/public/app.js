@@ -16,7 +16,14 @@ function toast(msg) {
   toast._timer = setTimeout(() => { t.innerHTML = ''; }, 2600);
 }
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sefareshyar_admin_token');
+  if (token) headers['x-admin-token'] = token;
+  const r = await fetch(path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+  if (r.status === 401) {
+    const entered = prompt('توکن مدیریت را وارد کنید');
+    if (entered) { localStorage.setItem('sefareshyar_admin_token', entered); return api(path, body); }
+  }
   const j = await r.json(); if (!r.ok) throw new Error(j.error || 'خطا'); return j;
 }
 async function load() {

@@ -46,13 +46,22 @@ function createServer(dbFile, opts = {}) {
       if (p === '/styles.css') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8'), 'text/css; charset=utf-8');
       if (p === '/api/health') return send(res, 200, { ok: true,
         bots: Object.fromEntries(Object.keys(BOT_PROVIDERS).map((k) => [k, createBotClient(k, opts).configured])) });
+      // Optional admin token: when ADMIN_TOKEN is set, every /api route except
+      // health, public form and webhooks requires it (header x-admin-token).
+      const adminToken = opts.adminToken ?? process.env.ADMIN_TOKEN;
+      if (adminToken && p.startsWith('/api/') && p !== '/api/health'
+          && p !== '/api/public/order' && !p.startsWith('/api/webhooks/')
+          && req.headers['x-admin-token'] !== adminToken) return send(res, 401, { error: 'admin token required' });
       if (p === '/api/dashboard' && req.method === 'GET') return send(res, 200, d.dashboard(shopId));
+      if (p === '/api/reminders' && req.method === 'GET') return send(res, 200, d.generateReminders(shopId));
+      if (p === '/api/audit' && req.method === 'GET') return send(res, 200, d.financialAudit(shopId));
       if (p === '/api/report' && req.method === 'GET') return send(res, 200, d.report(shopId));
       if (p === '/api/export.csv' && req.method === 'GET') return send(res, 200, d.exportCsv(shopId), 'text/csv; charset=utf-8');
       const body = req.method === 'POST' ? await readBody(req) : {};
       const m = (re) => p.match(re);
       let match;
       if (p === '/api/orders' && req.method === 'POST') return send(res, 201, d.createOrder(shopId, body));
+      if ((match = m(/^\/api\/orders\/(\d+)\/repeat$/))) return send(res, 201, d.repeatOrder(shopId, +match[1]));
       if ((match = m(/^\/api\/orders\/(\d+)\/stage$/))) return send(res, 200, d.setStage(shopId, +match[1], body.stage, body.nextAction));
       if ((match = m(/^\/api\/orders\/(\d+)\/change$/))) return send(res, 200, d.changeOrder(shopId, +match[1], body));
       if ((match = m(/^\/api\/orders\/(\d+)\/confirm-version$/))) return send(res, 200, d.confirmVersion(shopId, +match[1], body.version));
