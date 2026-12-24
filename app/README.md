@@ -30,3 +30,15 @@ npm start    # http://localhost:3000  (دادهٔ نمونه خودکار ساخ
 
 ## بیرون از این نسخه
 اتصال مستقیم پلتفرم‌ها (فقط رسمی و با مجوز)، درگاه پرداخت واقعی، پیامک و میزبانی عمومی فرم مشتری؛ هرکدام با دروازهٔ خودش در رودمپ.
+
+## اتصال‌ها (فاز ۶ رودمپ)
+- **ربات تلگرام و بله**: توکن فقط از محیط (`TELEGRAM_BOT_TOKEN` / `BALE_BOT_TOKEN`)؛ وب‌هوک روی `POST /api/webhooks/telegram|bale` (با `WEBHOOK_SECRET`) یا پولینگ با `npm run bots`. استعلام قیمت از کاتالوگ، ثبت سفارش با «سفارش <محصول> <مبلغ>» و چسبیدن عکس رسید به آخرین سفارش باز مشتری. بدون توکن، اپ عادی کار می‌کند.
+- **ورود CSV سفارش ووکامرس**: `POST /api/import/woocommerce` با بدنهٔ CSV یا JSON ‏`{csv}`؛ نگاشت وضعیت ووکامرس به مرحله‌ها و idempotent با شمارهٔ سفارش خارجی.
+- **استعلام قیمت از اکسل/CSV کاتالوگ**: `POST /api/catalog/import` با CSV/TSV یا `{xlsxBase64}`؛ upsert با کد محصول (SKU)، جست‌وجوی فارسی نرمال‌شده در `GET /api/catalog/search?q=` و `POST /api/price-inquiry`.
+- **انتشار**: `Dockerfile` (کاربر غیرروت، healthcheck، حجم `/data`) و `docker-compose.yml`؛ متغیرها در `.env.example`؛ بکاپ سازگار SQLite با `npm run backup` و نگهداری `BACKUP_KEEP` نسخه. هدرهای امنیتی و rate limit روی مسیرهای عمومی/وب‌هوک فعال است.
+
+```bash
+cp .env.example .env   # توکن‌ها را فقط در .env بگذارید؛ هرگز کامیت نکنید
+docker compose up --build
+docker compose --profile backup run --rm backup
+```

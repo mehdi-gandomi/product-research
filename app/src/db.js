@@ -76,6 +76,17 @@ function openDb(file) {
   const db = new DatabaseSync(file || ':memory:');
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
   db.exec(SCHEMA);
+  // Additive migrations for integrations (WooCommerce import, catalog, bots)
+  const addColumn = (table, column, type) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  addColumn('products', 'sku', 'TEXT');
+  addColumn('orders', 'external_id', 'TEXT');
+  addColumn('conversations', 'external_id', 'TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS orders_external ON orders(shop_id,channel_kind,external_id) WHERE external_id IS NOT NULL;
+           CREATE UNIQUE INDEX IF NOT EXISTS conversations_external ON conversations(shop_id,channel_kind,external_id) WHERE external_id IS NOT NULL;
+           CREATE INDEX IF NOT EXISTS products_sku ON products(shop_id,sku);`);
   return db;
 }
 module.exports = { openDb, SCHEMA };

@@ -76,13 +76,20 @@ function createDomain(db) {
     return one('SELECT * FROM customers WHERE id=?', id);
   }
 
-  function addConversation(shopId, { channelKind, customerName, mobile, title, lastMessage, ownerUserId, nextAction, tags }) {
+  function addConversation(shopId, { channelKind, customerName, mobile, title, lastMessage, ownerUserId, nextAction, tags, externalId }) {
     needShop(shopId);
     if (!CHANNELS.some(([k]) => k === channelKind)) throw new DomainError('unknown channel');
     let customerId = null;
     if (mobile) customerId = upsertCustomer(shopId, { name: customerName || 'مشتری', mobile }).id;
-    const id = Number(run(`INSERT INTO conversations(shop_id,channel_kind,customer_id,customer_name,title,last_message,owner_user_id,next_action,tags)
-      VALUES(?,?,?,?,?,?,?,?,?)`, shopId, channelKind, customerId, customerName || null, title || null, lastMessage || null, ownerUserId || null, nextAction || 'پاسخ به مشتری', JSON.stringify(tags || [])).lastInsertRowid);
+    if (externalId) {
+      const existing = one('SELECT * FROM conversations WHERE shop_id=? AND channel_kind=? AND external_id=?', shopId, channelKind, String(externalId));
+      if (existing) {
+        run("UPDATE conversations SET last_message=?, unread=unread+1, status='open', updated_at=datetime('now') WHERE id=?", lastMessage || existing.last_message, existing.id);
+        return scoped('conversations', shopId, existing.id);
+      }
+    }
+    const id = Number(run(`INSERT INTO conversations(shop_id,channel_kind,customer_id,customer_name,title,last_message,owner_user_id,next_action,tags,external_id)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`, shopId, channelKind, customerId, customerName || null, title || null, lastMessage || null, ownerUserId || null, nextAction || 'پاسخ به مشتری', JSON.stringify(tags || []), externalId ? String(externalId) : null).lastInsertRowid);
     event(shopId, 'conversation', id, 'created', { channelKind });
     return scoped('conversations', shopId, id);
   }
@@ -93,10 +100,10 @@ function createDomain(db) {
     return scoped('conversations', shopId, conversationId);
   }
 
-  function addProduct(shopId, { name, kind = 'product', price = 0, stock = null, minStock = 0, variants = [] }) {
+  function addProduct(shopId, { name, kind = 'product', price = 0, stock = null, minStock = 0, variants = [], sku = null }) {
     needShop(shopId);
     return tx(() => {
-      const id = Number(run('INSERT INTO products(shop_id,name,kind,price,stock,min_stock) VALUES(?,?,?,?,?,?)', shopId, name, kind, price, kind === 'service' ? null : stock, minStock).lastInsertRowid);
+      const id = Number(run('INSERT INTO products(shop_id,name,kind,price,stock,min_stock,sku) VALUES(?,?,?,?,?,?,?)', shopId, name, kind, price, kind === 'service' ? null : stock, minStock, sku).lastInsertRowid);
       for (const v of variants) run('INSERT INTO product_variants(shop_id,product_id,label,price,stock) VALUES(?,?,?,?,?)', shopId, id, v.label, v.price ?? null, v.stock ?? null);
       return getProduct(shopId, id);
     });
@@ -141,7 +148,7 @@ function createDomain(db) {
     needShop(shopId);
     const { title, amount = 0, shippingFee = 0, channelKind = 'instagram', customerName, mobile,
       conversationId = null, ownerUserId = null, nextAction = 'بررسی سفارش', dueAt = null,
-      custom = {}, items = [], capacityStage = null, capacityDay = null, reserveMinutes = 120, idempotencyKey = null } = input;
+      custom = {}, items = [], capacityStage = null, capacityDay = null, reserveMinutes = 120, idempotencyKey = null, externalId = null } = input;
     if (idempotencyKey) {
       const prev = one('SELECT result FROM idempotency_keys WHERE shop_id=? AND key=?', shopId, idempotencyKey);
       if (prev) return decorateOrder(shopId, scoped('orders', shopId, JSON.parse(prev.result).orderId));
@@ -159,8 +166,8 @@ function createDomain(db) {
         const c = capacityStatus(shopId, capacityStage, capacityDay);
         if (c.capacity != null && c.free < 1) throw new DomainError(`capacity full: ${capacityStage}`, 'capacity');
       }
-      const orderId = Number(run(`INSERT INTO orders(shop_id,customer_id,conversation_id,channel_kind,title,amount,shipping_fee,owner_user_id,next_action,due_at,custom)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)`, shopId, customerId, conversationId, channelKind, title, amount, shippingFee, ownerUserId, nextAction, dueAt, JSON.stringify(custom)).lastInsertRowid);
+      const orderId = Number(run(`INSERT INTO orders(shop_id,customer_id,conversation_id,channel_kind,title,amount,shipping_fee,owner_user_id,next_action,due_at,custom,external_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, shopId, customerId, conversationId, channelKind, title, amount, shippingFee, ownerUserId, nextAction, dueAt, JSON.stringify(custom), externalId ? String(externalId) : null).lastInsertRowid);
       run('INSERT INTO order_versions(shop_id,order_id,version,snapshot,status) VALUES(?,?,?,?,?)',
         shopId, orderId, 1, JSON.stringify({ title, amount, shippingFee, custom }), 'confirmed');
       const expires = new Date(Date.now() + reserveMinutes * 60000).toISOString();
@@ -313,7 +320,7 @@ function createDomain(db) {
   }
   function receiptHash(buffer) { return crypto.createHash('sha256').update(buffer).digest('hex'); }
 
-  return { createShop, setSetting, getSetting, can, addTeamMember, upsertCustomer, addConversation,
+  return { db, q, one, run, tx, event, needShop, scoped, createShop, setSetting, getSetting, can, addTeamMember, upsertCustomer, addConversation,
     assignConversation, addProduct, getProduct, setCapacity, capacityStatus, createOrder,
     convertConversation, changeOrder, confirmVersion, addPayment, reviewPayment, refund,
     setStage, setShipping, releaseExpiredReservations, dashboard, report, exportCsv, addTemplate,
