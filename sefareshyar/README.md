@@ -18,3 +18,4 @@
 - [کیت اعتبارسنجی فاز ۲](sefareshyar-phase2-validation-kit.md)
 - [نامزدهای مصاحبه](sefareshyar-phase2-candidates.md)
 - [بستهٔ فروش و پایلوت](sefareshyar-pilot-sales-kit.md)
+- [راهنمای انتشار](sefareshyar-deploy-guide.md)
