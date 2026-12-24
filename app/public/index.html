@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>سفارش‌یار</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <div class="logo">🧾</div>
+  <div><h1>سفارش‌یار</h1><p id="shopName">مدیریت فروشگاه چندسوشالی</p></div>
+  <button id="themeBtn" class="ghost">تم تیره</button>
+  <button id="newOrderBtn" class="primary">+ ثبت سریع سفارش</button>
+</header>
+<nav id="tabs">
+  <button data-tab="today" class="active">امروز</button>
+  <button data-tab="conversations">گفت‌وگوها</button>
+  <button data-tab="orders">سفارش‌ها</button>
+  <button data-tab="products">محصولات</button>
+  <button data-tab="shipping">ارسال</button>
+  <button data-tab="report">گزارش</button>
+  <button data-tab="settings">تنظیمات</button>
+</nav>
+<main id="main"><p class="muted">در حال بارگذاری…</p></main>
+<dialog id="orderDialog">
+  <form method="dialog" id="orderForm">
+    <h2>ثبت سریع سفارش</h2>
+    <label>عنوان سفارش<input name="title" required></label>
+    <label>نام مشتری<input name="customerName"></label>
+    <label>موبایل<input name="mobile" inputmode="tel"></label>
+    <label>کانال<select name="channelKind">
+      <option value="instagram">اینستاگرام</option><option value="whatsapp">واتساپ</option>
+      <option value="telegram">تلگرام</option><option value="bale">بله</option>
+      <option value="eitaa">ایتا</option><option value="website">سایت</option><option value="phone">تلفن/حضوری</option>
+    </select></label>
+    <label>مبلغ (تومان)<input name="amount" type="number" min="0" required></label>
+    <label>هزینه ارسال<input name="shippingFee" type="number" min="0" value="0"></label>
+    <div class="row"><button class="primary" id="saveOrder">ثبت سفارش</button><button formnovalidate>انصراف</button></div>
+  </form>
+</dialog>
+<div id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>
