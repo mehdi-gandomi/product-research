@@ -1,0 +1,116 @@
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { openDb } = require('./db');
+const { createDomain, DomainError } = require('./domain');
+const { seed } = require('./seed');
+const { importCatalog, searchCatalog, priceInquiryReply, importWooCommerceOrders } = require('./integrations');
+const { createBotClient, handleBotUpdate, BOT_PROVIDERS } = require('./bots');
+
+function createServer(dbFile, opts = {}) {
+  const db = openDb(dbFile || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'sefareshyar.db'));
+  const shopId = seed(db);
+  const d = createDomain(db);
+  const send = (res, code, body, type = 'application/json; charset=utf-8') => {
+    res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:" });
+    res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
+  };
+  const readRaw = (req) => new Promise((resolve) => {
+    let data = ''; req.on('data', (c) => { data += c; if (data.length > 5e6) req.destroy(); });
+    req.on('end', () => resolve(data));
+  });
+  const readBody = async (req) => {
+    const data = await readRaw(req);
+    if ((req.headers['content-type'] || '').includes('text/csv')) return { csv: data };
+    try { return data ? JSON.parse(data) : {}; } catch { return {}; }
+  };
+  // Simple per-IP rate limit for public + webhook routes
+  const hits = new Map();
+  const rateLimited = (req) => {
+    const key = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const list = (hits.get(key) || []).filter((ts) => now - ts < 60000);
+    list.push(now); hits.set(key, list);
+    return list.length > Number(process.env.RATE_LIMIT_PER_MIN || 120);
+  };
+
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    try {
+      if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+      if (p === '/app.js') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8'), 'text/javascript; charset=utf-8');
+      if (p === '/styles.css') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8'), 'text/css; charset=utf-8');
+      if (p === '/api/health') return send(res, 200, { ok: true,
+        bots: Object.fromEntries(Object.keys(BOT_PROVIDERS).map((k) => [k, createBotClient(k, opts).configured])) });
+      // Optional admin token: when ADMIN_TOKEN is set, every /api route except
+      // health, public form and webhooks requires it (header x-admin-token).
+      const adminToken = opts.adminToken ?? process.env.ADMIN_TOKEN;
+      if (adminToken && p.startsWith('/api/') && p !== '/api/health'
+          && p !== '/api/public/order' && !p.startsWith('/api/webhooks/')
+          && req.headers['x-admin-token'] !== adminToken) return send(res, 401, { error: 'admin token required' });
+      if (p === '/api/dashboard' && req.method === 'GET') return send(res, 200, d.dashboard(shopId));
+      if (p === '/api/reminders' && req.method === 'GET') return send(res, 200, d.generateReminders(shopId));
+      if (p === '/api/audit' && req.method === 'GET') return send(res, 200, d.financialAudit(shopId));
+      if (p === '/api/report' && req.method === 'GET') return send(res, 200, d.report(shopId));
+      if (p === '/api/export.csv' && req.method === 'GET') return send(res, 200, d.exportCsv(shopId), 'text/csv; charset=utf-8');
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      const m = (re) => p.match(re);
+      let match;
+      if (p === '/api/orders' && req.method === 'POST') return send(res, 201, d.createOrder(shopId, body));
+      if ((match = m(/^\/api\/orders\/(\d+)\/repeat$/))) return send(res, 201, d.repeatOrder(shopId, +match[1]));
+      if ((match = m(/^\/api\/orders\/(\d+)\/stage$/))) return send(res, 200, d.setStage(shopId, +match[1], body.stage, body.nextAction));
+      if ((match = m(/^\/api\/orders\/(\d+)\/change$/))) return send(res, 200, d.changeOrder(shopId, +match[1], body));
+      if ((match = m(/^\/api\/orders\/(\d+)\/confirm-version$/))) return send(res, 200, d.confirmVersion(shopId, +match[1], body.version));
+      if ((match = m(/^\/api\/orders\/(\d+)\/payments$/))) return send(res, 201, d.addPayment(shopId, +match[1], body));
+      if ((match = m(/^\/api\/orders\/(\d+)\/refund$/))) return send(res, 200, d.refund(shopId, +match[1], body.amount, body.method));
+      if ((match = m(/^\/api\/orders\/(\d+)\/shipping$/))) return send(res, 200, d.setShipping(shopId, +match[1], body));
+      if ((match = m(/^\/api\/payments\/(\d+)\/review$/))) return send(res, 200, d.reviewPayment(shopId, +match[1], body.decision));
+      if (p === '/api/conversations' && req.method === 'POST') return send(res, 201, d.addConversation(shopId, body));
+      if ((match = m(/^\/api\/conversations\/(\d+)\/convert$/))) return send(res, 201, d.convertConversation(shopId, +match[1], body));
+      if ((match = m(/^\/api\/conversations\/(\d+)\/assign$/))) return send(res, 200, d.assignConversation(shopId, +match[1], body.userId, body.nextAction));
+      if (p === '/api/products' && req.method === 'POST') return send(res, 201, d.addProduct(shopId, body));
+      if (p === '/api/customers' && req.method === 'POST') return send(res, 201, d.upsertCustomer(shopId, body));
+      if (p === '/api/team' && req.method === 'POST') return send(res, 201, d.addTeamMember(shopId, body));
+      if (p === '/api/templates' && req.method === 'POST') return send(res, 201, d.addTemplate(shopId, body.title, body.body));
+      if (p === '/api/capacity' && req.method === 'POST') return send(res, 200, d.setCapacity(shopId, body.stage, body.day, body.capacity));
+      if (p === '/api/settings' && req.method === 'POST') { d.setSetting(shopId, body.key, body.value); return send(res, 200, { ok: true }); }
+      // Integrations: catalog import + price inquiry, WooCommerce CSV import
+      if (p === '/api/catalog/import' && req.method === 'POST') return send(res, 200, importCatalog(d, shopId, body));
+      if (p === '/api/catalog/search' && req.method === 'GET') return send(res, 200, { results: searchCatalog(d, shopId, url.searchParams.get('q') || '') });
+      if (p === '/api/price-inquiry' && req.method === 'POST') return send(res, 200, priceInquiryReply(d, shopId, body.query || ''));
+      if (p === '/api/import/woocommerce' && req.method === 'POST') return send(res, 200, importWooCommerceOrders(d, shopId, body));
+      // Bot webhooks (Telegram / Bale). Secret header checked when WEBHOOK_SECRET is set.
+      if ((match = m(/^\/api\/webhooks\/(telegram|bale)$/)) && req.method === 'POST') {
+        if (rateLimited(req)) return send(res, 429, { error: 'rate limited' });
+        const secret = process.env.WEBHOOK_SECRET;
+        if (secret && req.headers['x-telegram-bot-api-secret-token'] !== secret
+            && req.headers['x-webhook-secret'] !== secret) return send(res, 401, { error: 'bad webhook secret' });
+        const client = opts.botClients?.[match[1]] || createBotClient(match[1], opts);
+        return send(res, 200, await handleBotUpdate(d, shopId, match[1], body, client));
+      }
+      // Public customer order form (no account): creates a conversation + order in review queue
+      if (p === '/api/public/order' && req.method === 'POST') {
+        if (rateLimited(req)) return send(res, 429, { error: 'rate limited' });
+        const conv = d.addConversation(shopId, { channelKind: body.channelKind || 'website', customerName: body.customerName, mobile: body.mobile, title: 'فرم سفارش مشتری', lastMessage: body.title, nextAction: 'بررسی فرم سفارش' });
+        const order = d.convertConversation(shopId, conv.id, { title: body.title, amount: body.amount || 0, customerName: body.customerName, mobile: body.mobile, custom: body.custom || {} });
+        d.setStage(shopId, order.id, 'review', 'تأیید سفارش فرم مشتری');
+        return send(res, 201, { orderId: order.id, message: 'سفارش شما ثبت شد و در صف بررسی فروشگاه قرار گرفت.' });
+      }
+      return send(res, 404, { error: 'not found' });
+    } catch (e) {
+      return send(res, e instanceof DomainError ? 400 : 500, { error: e.message, code: e.code || 'server' });
+    }
+  });
+}
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  const host = process.env.HOST || '0.0.0.0';
+  const server = createServer();
+  server.listen(port, host, () => console.log(`Sefaresh Yar: http://${host}:${port}`));
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => process.exit(0)));
+}
+module.exports = { createServer };

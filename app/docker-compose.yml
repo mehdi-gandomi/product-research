@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      # Bot tokens come from your shell / .env file; never commit real tokens.
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      BALE_BOT_TOKEN: "${BALE_BOT_TOKEN:-}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-120}"
+    volumes:
+      - sefareshyar-data:/data
+    restart: unless-stopped
+  backup:
+    build: .
+    profiles: ["backup"]
+    environment:
+      BACKUP_KEEP: "${BACKUP_KEEP:-14}"
+    volumes:
+      - sefareshyar-data:/data
+    command: ["node", "src/backup.js"]
+volumes:
+  sefareshyar-data:
