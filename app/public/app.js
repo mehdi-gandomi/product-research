@@ -146,7 +146,10 @@ function render() {
       <div class="section-title"><h3>تیم و نقش‌ها</h3><span class="line"></span></div>
       <div class="grid">${data.team.map((u) => `<div class="card"><strong>${esc(u.name)}</strong><p><span class="badge">${esc(u.role)}</span></p></div>`).join('')}</div>
       <div class="section-title"><h3>مشتریان یکپارچه</h3><span class="line"></span></div>
-      <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>`;
+      <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>
+      <div class="section-title"><h3>مدیریت LLM</h3><span class="line"></span></div>
+      <div id="llmCard"><div class="skeleton short"></div></div>`;
+    loadLlm();
   }
 }
 window.stage = async (id, stage) => { await api(`/api/orders/${id}/stage`, { stage }); toast('وضعیت به‌روز شد'); load(); };
@@ -204,3 +207,50 @@ document.getElementById('saveOrder').onclick = async (e) => {
   finally { btn.disabled = false; btn.textContent = 'ثبت سفارش'; }
 };
 load().catch((e) => { main.innerHTML = `<div class="card empty"><p class="danger">${esc(e.message)}</p></div>`; });
+
+async function loadLlm() {
+  const el = document.getElementById('llmCard');
+  if (!el) return;
+  try {
+    const s = await api('/api/llm');
+    el.innerHTML = `<div class="card">
+      <p class="muted">ارائه‌دهنده و مدل از اینجا انتخاب می‌شود؛ کلیدها فقط در فایل <code dir="ltr">.env</code> روی سیستم/سرور خودت می‌مانند و پنل فقط وضعیت تنظیم‌شده یا نشده را نشان می‌دهد.</p>
+      <div class="form-grid">
+        <label>ارائه‌دهنده<select id="llmProvider">${s.providers.map((p) => `<option value="${p.id}" ${p.id === s.selected.provider ? 'selected' : ''}>${esc(p.label)} ${p.configured ? '· کلید تنظیم شده ✓' : '· کلید نیست'}</option>`).join('')}</select></label>
+        <label>مدل<input id="llmModel" dir="ltr" value="${esc(s.selected.model)}" placeholder="deepseek-flash"></label>
+        <label>آدرس پایه (فقط سفارشی)<input id="llmBaseUrl" dir="ltr" value="${esc(s.selected.provider === 'custom' ? s.selected.baseUrl : '')}" placeholder="https://…/v1"></label>
+      </div>
+      <p>${s.providers.map((p) => `<span class="badge">${esc(p.label.split(' ')[0])}: ${p.keyEnv ? (p.configured ? 'تنظیم شده ✓' : `نیاز به ${p.keyEnv} در .env`) : 'بدون کلید'}</span>`).join(' ')}</p>
+      <div class="actions"><button class="primary" onclick="saveLlm()">ذخیرهٔ تنظیمات LLM</button>
+      <button onclick="testLlm()">تست اتصال</button><span id="llmResult" class="muted"></span></div>
+    </div>`;
+  } catch (e) { el.innerHTML = `<p class="danger">${esc(e.message)}</p>`; }
+}
+window.saveLlm = async () => {
+  await api('/api/llm/config', { provider: document.getElementById('llmProvider').value,
+    model: document.getElementById('llmModel').value, baseUrl: document.getElementById('llmBaseUrl').value });
+  toast('تنظیمات LLM ذخیره شد'); loadLlm();
+};
+window.testLlm = async () => {
+  const out = document.getElementById('llmResult'); out.textContent = 'در حال تست…';
+  const r = await api('/api/llm/test', {});
+  out.textContent = r.ok ? `اتصال سالم ✓ (${r.provider} · ${r.model}${r.modelAvailable === false ? ' · مدل در فهرست ارائه‌دهنده نیست' : ''})` : `اتصال نشد: ${r.error}`;
+};
+document.getElementById('aiAnalyzeBtn').onclick = async () => {
+  const form = document.getElementById('orderForm');
+  const text = form.pasteText.value.trim();
+  const hint = document.getElementById('aiHint');
+  if (!text) { hint.textContent = 'اول متن سفارش را بچسبان.'; return; }
+  hint.textContent = 'در حال تحلیل…';
+  try {
+    const r = await api('/api/orders/analyze', { text });
+    if (r.title) form.title.value = r.title;
+    if (r.customerName) form.customerName.value = r.customerName;
+    if (r.mobile) form.mobile.value = r.mobile;
+    if (r.amount) form.amount.value = r.amount;
+    if (r.sourceUrl) form.sourceUrl.value = r.sourceUrl;
+    if (r.category) form.category.value = r.category;
+    if (r.tags && r.tags.length) form.tags.value = r.tags.join('، ');
+    hint.textContent = r.source === 'ai' ? `با AI استخراج شد (${r.provider})؛ قبل از ثبت بررسی کن.` : 'استخراج آفلاین انجام شد (کلید LLM تنظیم نیست یا ارائه‌دهنده جواب نداد).';
+  } catch (e) { hint.textContent = e.message; }
+};

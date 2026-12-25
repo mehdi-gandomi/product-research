@@ -7,6 +7,7 @@ const { createDomain, DomainError } = require('./domain');
 const { seed } = require('./seed');
 const { importCatalog, searchCatalog, priceInquiryReply, importWooCommerceOrders } = require('./integrations');
 const { createBotClient, handleBotUpdate, BOT_PROVIDERS } = require('./bots');
+const { llmStatus, setLlmConfig, testLlmConnection, analyzeOrderText } = require('./llm');
 
 function createServer(dbFile, opts = {}) {
   const db = openDb(dbFile || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'sefareshyar.db'));
@@ -53,6 +54,8 @@ function createServer(dbFile, opts = {}) {
           && p !== '/api/public/order' && !p.startsWith('/api/webhooks/')
           && req.headers['x-admin-token'] !== adminToken) return send(res, 401, { error: 'admin token required' });
       if (p === '/api/dashboard' && req.method === 'GET') return send(res, 200, d.dashboard(shopId));
+      // LLM management: keys stay in .env; panel only sees configured status
+      if (p === '/api/llm' && req.method === 'GET') return send(res, 200, llmStatus(d, shopId));
       if (p === '/api/reminders' && req.method === 'GET') return send(res, 200, d.generateReminders(shopId));
       if (p === '/api/audit' && req.method === 'GET') return send(res, 200, d.financialAudit(shopId));
       if (p === '/api/report' && req.method === 'GET') return send(res, 200, d.report(shopId));
@@ -64,6 +67,10 @@ function createServer(dbFile, opts = {}) {
       // Manual entry: paste order text / source link, no Telegram/Instagram needed
       if (p === '/api/orders/manual' && req.method === 'POST') return send(res, 201, d.manualEntry(shopId, body));
       if ((match = m(/^\/api\/orders\/(\d+)\/meta$/))) return send(res, 200, d.updateOrderMeta(shopId, +match[1], body));
+      if (p === '/api/llm/config' && req.method === 'POST') return send(res, 200, setLlmConfig(d, shopId, body));
+      if (p === '/api/llm/test' && req.method === 'POST') return send(res, 200, await testLlmConnection(d, shopId, opts.llmFetch));
+      // AI analysis of pasted order text, offline fallback when no key
+      if (p === '/api/orders/analyze' && req.method === 'POST') return send(res, 200, await analyzeOrderText(d, shopId, body.text || '', opts.llmFetch));
       if ((match = m(/^\/api\/orders\/(\d+)\/repeat$/))) return send(res, 201, d.repeatOrder(shopId, +match[1]));
       if ((match = m(/^\/api\/orders\/(\d+)\/stage$/))) return send(res, 200, d.setStage(shopId, +match[1], body.stage, body.nextAction));
       if ((match = m(/^\/api\/orders\/(\d+)\/change$/))) return send(res, 200, d.changeOrder(shopId, +match[1], body));
