@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS orders(
   stage TEXT NOT NULL DEFAULT 'new', shipping_status TEXT NOT NULL DEFAULT 'pending',
   owner_user_id INTEGER, next_action TEXT, due_at TEXT, custom TEXT NOT NULL DEFAULT '{}',
   current_version INTEGER NOT NULL DEFAULT 1, tracking_code TEXT,
+  source_url TEXT, source_text TEXT, category TEXT, tags TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS order_versions(
   id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL, order_id INTEGER NOT NULL,
@@ -79,7 +80,8 @@ CREATE TABLE IF NOT EXISTS idempotency_keys(
 function openDb(file) {
   if (file && file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file || ':memory:');
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
+  // WAL + busy_timeout: panel and bot-polling processes/containers share one DB file safely.
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
   db.exec(SCHEMA);
   // Additive migrations for integrations (WooCommerce import, catalog, bots)
   const addColumn = (table, column, type) => {
@@ -89,6 +91,11 @@ function openDb(file) {
   addColumn('products', 'sku', 'TEXT');
   addColumn('orders', 'external_id', 'TEXT');
   addColumn('conversations', 'external_id', 'TEXT');
+  // Manual entry (paste text/link) + manual category/tags, like Tarfandyar panel controls
+  addColumn('orders', 'source_url', 'TEXT');
+  addColumn('orders', 'source_text', 'TEXT');
+  addColumn('orders', 'category', 'TEXT');
+  addColumn('orders', 'tags', "TEXT NOT NULL DEFAULT '[]'");
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS orders_external ON orders(shop_id,channel_kind,external_id) WHERE external_id IS NOT NULL;
            CREATE UNIQUE INDEX IF NOT EXISTS conversations_external ON conversations(shop_id,channel_kind,external_id) WHERE external_id IS NOT NULL;
            CREATE INDEX IF NOT EXISTS products_sku ON products(shop_id,sku);`);

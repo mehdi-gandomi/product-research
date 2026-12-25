@@ -46,7 +46,7 @@ function orderCard(o) {
     <div class="order-top">
       <div><div class="order-title">${esc(o.title)}</div>
       <p class="next-action">اقدام بعدی: ${esc(o.next_action || '—')}</p></div>
-      <div class="row">${channelBadge(o.channel_kind)}<span class="badge">${STAGE_LABEL[o.stage] || esc(o.stage)}</span></div>
+      <div class="row">${channelBadge(o.channel_kind)}<span class="badge">${STAGE_LABEL[o.stage] || esc(o.stage)}</span>${o.category ? `<span class="badge">${esc(o.category)}</span>` : ''}${(o.tags || []).map((t) => `<span class="badge">#${esc(t)}</span>`).join('')}</div>
     </div>
     <div class="money">
       <div><span>مبلغ کل</span><b>${fa(f.total)} تومان</b></div>
@@ -55,7 +55,7 @@ function orderCard(o) {
       <div><span>نسخه سفارش</span><b>${fa(o.current_version)}</b></div>
     </div>
     ${pending.map((p) => `<div class="receipt"><span>رسید ${fa(p.amount)} تومان منتظر بررسی است</span><button class="primary" onclick="review(${p.id},'approved')">تأیید رسید</button><button class="ghost" onclick="review(${p.id},'rejected')">رد</button></div>`).join('')}
-    <div class="actions">${primaryAction(o)}<button onclick="pay(${o.id})">ثبت پرداخت</button></div>
+    <div class="actions">${primaryAction(o)}<button onclick="pay(${o.id})">ثبت پرداخت</button>${o.source_url ? `<a class="btn-link" href="${esc(o.source_url)}" target="_blank" rel="noopener noreferrer">مشاهدهٔ منبع ↗</a>` : ''}</div>
     <details class="more"><summary>اقدام‌های بیشتر</summary>
       <div class="actions">
         <button onclick="stage(${o.id},'confirmed')">تأیید</button>
@@ -63,6 +63,7 @@ function orderCard(o) {
         <button onclick="ship(${o.id})">ثبت ارسال</button>
         <button onclick="stage(${o.id},'delivered')">تحویل شد</button>
         <button onclick="stage(${o.id},'cancelled')">لغو سفارش</button>
+        <button onclick="editMeta(${o.id},'${esc(o.category || '')}','${esc((o.tags || []).join('، '))}','${esc(o.source_url || '')}')">ویرایش دسته/برچسب/منبع</button>
         <span class="badge">ارسال: ${esc(o.shipping_status)}</span>
       </div>
     </details>
@@ -145,13 +146,24 @@ function render() {
       <div class="section-title"><h3>تیم و نقش‌ها</h3><span class="line"></span></div>
       <div class="grid">${data.team.map((u) => `<div class="card"><strong>${esc(u.name)}</strong><p><span class="badge">${esc(u.role)}</span></p></div>`).join('')}</div>
       <div class="section-title"><h3>مشتریان یکپارچه</h3><span class="line"></span></div>
-      <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>`;
+      <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>
+      <div class="section-title"><h3>مدیریت LLM و STT</h3><span class="line"></span></div>
+      <div id="llmCard"><div class="skeleton short"></div></div>
+      <div id="sttCard" style="margin-top:12px"><div class="skeleton short"></div></div>`;
+    loadLlm(); loadStt();
   }
 }
 window.stage = async (id, stage) => { await api(`/api/orders/${id}/stage`, { stage }); toast('وضعیت به‌روز شد'); load(); };
 window.review = async (id, decision) => { await api(`/api/payments/${id}/review`, { decision }); toast(decision === 'approved' ? 'رسید تأیید شد' : 'رسید رد شد'); load(); };
 window.pay = async (id) => { const amount = Number(prompt('مبلغ پرداخت (تومان)')); if (!amount) return; await api(`/api/orders/${id}/payments`, { amount, method: 'card_to_card' }); toast('پرداخت در صف بررسی رسید ثبت شد'); load(); };
 window.ship = async (id) => { const trackingCode = prompt('کد رهگیری'); if (trackingCode === null) return; await api(`/api/orders/${id}/shipping`, { status: 'shipped', trackingCode }); toast('ارسال ثبت شد'); load(); };
+window.editMeta = async (id, category, tags, sourceUrl) => {
+  const c = prompt('دستهٔ سفارش', category); if (c === null) return;
+  const t = prompt('برچسب‌ها (با ویرگول جدا کن)', tags); if (t === null) return;
+  const u = prompt('لینک منبع (خالی = حذف)', sourceUrl); if (u === null) return;
+  await api(`/api/orders/${id}/meta`, { category: c, tags: t, sourceUrl: u || null });
+  toast('دسته و برچسب به‌روز شد'); load();
+};
 window.convert = async (id) => { const title = prompt('عنوان سفارش'); if (!title) return; const amount = Number(prompt('مبلغ (تومان)')); await api(`/api/conversations/${id}/convert`, { title, amount }); toast('گفت‌وگو به سفارش تبدیل شد'); load(); };
 document.getElementById('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-tab]');
@@ -178,8 +190,16 @@ document.getElementById('saveOrder').onclick = async (e) => {
   btn.disabled = true; btn.textContent = 'در حال ثبت…';
   try {
     const f = new FormData(document.getElementById('orderForm'));
-    await api('/api/orders', { title: f.get('title'), customerName: f.get('customerName'), mobile: f.get('mobile'),
-      channelKind: f.get('channelKind'), amount: Number(f.get('amount')), shippingFee: Number(f.get('shippingFee') || 0) });
+    const base = { title: f.get('title') || undefined, customerName: f.get('customerName') || undefined, mobile: f.get('mobile') || undefined,
+      channelKind: f.get('channelKind'), amount: f.get('amount') ? Number(f.get('amount')) : undefined,
+      shippingFee: Number(f.get('shippingFee') || 0), sourceUrl: f.get('sourceUrl') || undefined,
+      category: f.get('category') || undefined, tags: f.get('tags') || undefined };
+    const paste = (f.get('pasteText') || '').trim();
+    if (paste) await api('/api/orders/manual', { ...base, text: paste });
+    else {
+      if (!base.title || base.amount === undefined) throw new Error('عنوان و مبلغ را وارد کن، یا متن سفارش را بچسبان');
+      await api('/api/orders', base);
+    }
     dialog.close(); document.getElementById('orderForm').reset();
     toast('سفارش ثبت شد'); tab = 'orders';
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -188,3 +208,100 @@ document.getElementById('saveOrder').onclick = async (e) => {
   finally { btn.disabled = false; btn.textContent = 'ثبت سفارش'; }
 };
 load().catch((e) => { main.innerHTML = `<div class="card empty"><p class="danger">${esc(e.message)}</p></div>`; });
+
+async function loadLlm() {
+  const el = document.getElementById('llmCard');
+  if (!el) return;
+  try {
+    const s = await api('/api/llm');
+    el.innerHTML = `<div class="card">
+      <p class="muted">ارائه‌دهنده و مدل از اینجا انتخاب می‌شود؛ کلیدها فقط در فایل <code dir="ltr">.env</code> روی سیستم/سرور خودت می‌مانند و پنل فقط وضعیت تنظیم‌شده یا نشده را نشان می‌دهد.</p>
+      <div class="form-grid">
+        <label>ارائه‌دهنده<select id="llmProvider">${s.providers.map((p) => `<option value="${p.id}" ${p.id === s.selected.provider ? 'selected' : ''}>${esc(p.label)} ${p.configured ? '· کلید تنظیم شده ✓' : '· کلید نیست'}</option>`).join('')}</select></label>
+        <label>مدل<input id="llmModel" dir="ltr" value="${esc(s.selected.model)}" placeholder="deepseek-flash"></label>
+        <label>آدرس پایه (فقط سفارشی)<input id="llmBaseUrl" dir="ltr" value="${esc(s.selected.provider === 'custom' ? s.selected.baseUrl : '')}" placeholder="https://…/v1"></label>
+      </div>
+      <p>${s.providers.map((p) => `<span class="badge">${esc(p.label.split(' ')[0])}: ${p.keyEnv ? (p.configured ? 'تنظیم شده ✓' : `نیاز به ${p.keyEnv} در .env`) : 'بدون کلید'}</span>`).join(' ')}</p>
+      <div class="actions"><button class="primary" onclick="saveLlm()">ذخیرهٔ تنظیمات LLM</button>
+      <button onclick="testLlm()">تست اتصال</button><span id="llmResult" class="muted"></span></div>
+    </div>`;
+  } catch (e) { el.innerHTML = `<p class="danger">${esc(e.message)}</p>`; }
+}
+window.saveLlm = async () => {
+  await api('/api/llm/config', { provider: document.getElementById('llmProvider').value,
+    model: document.getElementById('llmModel').value, baseUrl: document.getElementById('llmBaseUrl').value });
+  toast('تنظیمات LLM ذخیره شد'); loadLlm();
+};
+window.testLlm = async () => {
+  const out = document.getElementById('llmResult'); out.textContent = 'در حال تست…';
+  const r = await api('/api/llm/test', {});
+  out.textContent = r.ok ? `اتصال سالم ✓ (${r.provider} · ${r.model}${r.modelAvailable === false ? ' · مدل در فهرست ارائه‌دهنده نیست' : ''})` : `اتصال نشد: ${r.error}`;
+};
+document.getElementById('aiAnalyzeBtn').onclick = async () => {
+  const form = document.getElementById('orderForm');
+  const text = form.pasteText.value.trim();
+  const hint = document.getElementById('aiHint');
+  if (!text) { hint.textContent = 'اول متن سفارش را بچسبان.'; return; }
+  hint.textContent = 'در حال تحلیل…';
+  try {
+    const r = await api('/api/orders/analyze', { text });
+    if (r.title) form.title.value = r.title;
+    if (r.customerName) form.customerName.value = r.customerName;
+    if (r.mobile) form.mobile.value = r.mobile;
+    if (r.amount) form.amount.value = r.amount;
+    if (r.sourceUrl) form.sourceUrl.value = r.sourceUrl;
+    if (r.category) form.category.value = r.category;
+    if (r.tags && r.tags.length) form.tags.value = r.tags.join('، ');
+    hint.textContent = r.source === 'ai' ? `با AI استخراج شد (${r.provider})؛ قبل از ثبت بررسی کن.` : 'استخراج آفلاین انجام شد (کلید LLM تنظیم نیست یا ارائه‌دهنده جواب نداد).';
+  } catch (e) { hint.textContent = e.message; }
+};
+
+async function loadStt() {
+  const el = document.getElementById('sttCard');
+  if (!el) return;
+  try {
+    const s = await api('/api/stt');
+    el.innerHTML = `<div class="card">
+      <p><strong>تبدیل صوت به متن (STT)</strong></p>
+      <p class="muted">سفارش صوتی تلفنی و ویس پیام‌رسان به پیش‌نویس سفارش تبدیل می‌شود. TinyASR/شنوا محلی بدون کلید روی CPU کار می‌کند؛ اگر خاموش باشد ورود دستی همیشه هست.</p>
+      <div class="form-grid">
+        <label>ارائه‌دهنده<select id="sttProvider">${s.providers.map((p) => `<option value="${p.id}" ${p.id === s.selected.provider ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>
+        <label>مدل<input id="sttModel" dir="ltr" value="${esc(s.selected.model)}"></label>
+        <label>آدرس سرویس محلی TinyASR<input id="sttEndpoint" dir="ltr" value="${esc(s.selected.endpoint)}" placeholder="http://127.0.0.1:8765/transcribe"></label>
+      </div>
+      <div class="actions"><button class="primary" onclick="saveStt()">ذخیرهٔ تنظیمات STT</button>
+      <button onclick="testStt()">تست اتصال</button><span id="sttResult" class="muted"></span></div>
+    </div>`;
+  } catch (e) { el.innerHTML = `<p class="danger">${esc(e.message)}</p>`; }
+}
+window.saveStt = async () => {
+  await api('/api/stt/config', { provider: document.getElementById('sttProvider').value,
+    model: document.getElementById('sttModel').value, endpoint: document.getElementById('sttEndpoint').value });
+  toast('تنظیمات STT ذخیره شد'); loadStt();
+};
+window.testStt = async () => {
+  const out = document.getElementById('sttResult'); out.textContent = 'در حال تست…';
+  const r = await api('/api/stt/test', {});
+  out.textContent = r.ok ? `اتصال سالم ✓ (${r.provider} · ${r.model})` : `اتصال نشد: ${r.error}`;
+};
+document.getElementById('voiceBtn').onclick = async () => {
+  const form = document.getElementById('orderForm');
+  const file = document.getElementById('voiceFile').files[0];
+  const hint = document.getElementById('aiHint');
+  if (!file) { hint.textContent = 'اول فایل ویس سفارش را انتخاب کن.'; return; }
+  hint.textContent = 'در حال تبدیل صوت به متن…';
+  try {
+    const buf = await file.arrayBuffer();
+    let bin = ''; const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    const r = await api('/api/orders/transcribe', { audioBase64: btoa(bin), mime: file.type || 'audio/wav' });
+    if (!r.text) { hint.textContent = `تبدیل صوت نشد (${r.error || 'STT خاموش'}). متن را دستی وارد کن.`; return; }
+    form.pasteText.value = r.text;
+    const d = r.draft || {};
+    if (d.title) form.title.value = d.title;
+    if (d.customerName) form.customerName.value = d.customerName;
+    if (d.mobile) form.mobile.value = d.mobile;
+    if (d.amount) form.amount.value = d.amount;
+    hint.textContent = `ویس به متن تبدیل شد (${r.provider})؛ پیش‌نویس را قبل از ثبت بررسی کن.`;
+  } catch (e) { hint.textContent = e.message; }
+};
