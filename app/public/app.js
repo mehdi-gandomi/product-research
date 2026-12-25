@@ -147,9 +147,10 @@ function render() {
       <div class="grid">${data.team.map((u) => `<div class="card"><strong>${esc(u.name)}</strong><p><span class="badge">${esc(u.role)}</span></p></div>`).join('')}</div>
       <div class="section-title"><h3>مشتریان یکپارچه</h3><span class="line"></span></div>
       <div class="grid">${data.customers.map((c) => `<div class="card"><strong>${esc(c.name)}</strong><p class="muted" dir="ltr" style="text-align:right">${esc(c.mobile)}</p></div>`).join('')}</div>
-      <div class="section-title"><h3>مدیریت LLM</h3><span class="line"></span></div>
-      <div id="llmCard"><div class="skeleton short"></div></div>`;
-    loadLlm();
+      <div class="section-title"><h3>مدیریت LLM و STT</h3><span class="line"></span></div>
+      <div id="llmCard"><div class="skeleton short"></div></div>
+      <div id="sttCard" style="margin-top:12px"><div class="skeleton short"></div></div>`;
+    loadLlm(); loadStt();
   }
 }
 window.stage = async (id, stage) => { await api(`/api/orders/${id}/stage`, { stage }); toast('وضعیت به‌روز شد'); load(); };
@@ -252,5 +253,55 @@ document.getElementById('aiAnalyzeBtn').onclick = async () => {
     if (r.category) form.category.value = r.category;
     if (r.tags && r.tags.length) form.tags.value = r.tags.join('، ');
     hint.textContent = r.source === 'ai' ? `با AI استخراج شد (${r.provider})؛ قبل از ثبت بررسی کن.` : 'استخراج آفلاین انجام شد (کلید LLM تنظیم نیست یا ارائه‌دهنده جواب نداد).';
+  } catch (e) { hint.textContent = e.message; }
+};
+
+async function loadStt() {
+  const el = document.getElementById('sttCard');
+  if (!el) return;
+  try {
+    const s = await api('/api/stt');
+    el.innerHTML = `<div class="card">
+      <p><strong>تبدیل صوت به متن (STT)</strong></p>
+      <p class="muted">سفارش صوتی تلفنی و ویس پیام‌رسان به پیش‌نویس سفارش تبدیل می‌شود. TinyASR/شنوا محلی بدون کلید روی CPU کار می‌کند؛ اگر خاموش باشد ورود دستی همیشه هست.</p>
+      <div class="form-grid">
+        <label>ارائه‌دهنده<select id="sttProvider">${s.providers.map((p) => `<option value="${p.id}" ${p.id === s.selected.provider ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>
+        <label>مدل<input id="sttModel" dir="ltr" value="${esc(s.selected.model)}"></label>
+        <label>آدرس سرویس محلی TinyASR<input id="sttEndpoint" dir="ltr" value="${esc(s.selected.endpoint)}" placeholder="http://127.0.0.1:8765/transcribe"></label>
+      </div>
+      <div class="actions"><button class="primary" onclick="saveStt()">ذخیرهٔ تنظیمات STT</button>
+      <button onclick="testStt()">تست اتصال</button><span id="sttResult" class="muted"></span></div>
+    </div>`;
+  } catch (e) { el.innerHTML = `<p class="danger">${esc(e.message)}</p>`; }
+}
+window.saveStt = async () => {
+  await api('/api/stt/config', { provider: document.getElementById('sttProvider').value,
+    model: document.getElementById('sttModel').value, endpoint: document.getElementById('sttEndpoint').value });
+  toast('تنظیمات STT ذخیره شد'); loadStt();
+};
+window.testStt = async () => {
+  const out = document.getElementById('sttResult'); out.textContent = 'در حال تست…';
+  const r = await api('/api/stt/test', {});
+  out.textContent = r.ok ? `اتصال سالم ✓ (${r.provider} · ${r.model})` : `اتصال نشد: ${r.error}`;
+};
+document.getElementById('voiceBtn').onclick = async () => {
+  const form = document.getElementById('orderForm');
+  const file = document.getElementById('voiceFile').files[0];
+  const hint = document.getElementById('aiHint');
+  if (!file) { hint.textContent = 'اول فایل ویس سفارش را انتخاب کن.'; return; }
+  hint.textContent = 'در حال تبدیل صوت به متن…';
+  try {
+    const buf = await file.arrayBuffer();
+    let bin = ''; const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    const r = await api('/api/orders/transcribe', { audioBase64: btoa(bin), mime: file.type || 'audio/wav' });
+    if (!r.text) { hint.textContent = `تبدیل صوت نشد (${r.error || 'STT خاموش'}). متن را دستی وارد کن.`; return; }
+    form.pasteText.value = r.text;
+    const d = r.draft || {};
+    if (d.title) form.title.value = d.title;
+    if (d.customerName) form.customerName.value = d.customerName;
+    if (d.mobile) form.mobile.value = d.mobile;
+    if (d.amount) form.amount.value = d.amount;
+    hint.textContent = `ویس به متن تبدیل شد (${r.provider})؛ پیش‌نویس را قبل از ثبت بررسی کن.`;
   } catch (e) { hint.textContent = e.message; }
 };
