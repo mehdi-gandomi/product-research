@@ -29,5 +29,6 @@
 | TinyASR محلی (endpoint) | `STT_ENDPOINT=http://127.0.0.1:8765/transcribe` یا از پنل | ندارد |
 | TinyASR محلی (دستور) | `STT_COMMAND=python tools/stt-cli.py {file}` | ندارد |
 | Whisper API | پنل + `STT_API_KEY` در `.env` | دارد |
+| واج‌لبز (گزینهٔ دوم) | پنل + `VAJLABS_API_KEY` در `.env` سمت سرور | دارد؛ جزئیات در [vajlabs-stt.md](vajlabs-stt.md) |
 
 اگر سرویس STT در دسترس نباشد، فرم به ورود دستی برمی‌گردد و هیچ داده‌ای گم نمی‌شود.
