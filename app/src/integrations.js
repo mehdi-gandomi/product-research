@@ -18,6 +18,9 @@ const CATALOG_ALIASES = {
   price: ['price', 'regular price', 'sale price', 'قیمت', 'قیمت فروش', 'مبلغ'],
   stock: ['stock', 'inventory', 'quantity', 'موجودی', 'تعداد'],
   kind: ['kind', 'type', 'نوع'],
+  unit: ['unit', 'واحد'],
+  source: ['source', 'supplier', 'منبع', 'تأمین‌کننده', 'تامین کننده'],
+  date: ['date', 'list date', 'تاریخ', 'تاریخ لیست'],
 };
 
 // Import a price catalog from Excel/CSV; upsert by SKU when present, else by name
@@ -33,16 +36,20 @@ function importCatalog(d, shopId, input) {
     const stockRaw = pick(rec, CATALOG_ALIASES.stock);
     const stock = stockRaw === '' ? null : parseNumber(stockRaw);
     const kind = /service|خدمت/.test(normalizeText(pick(rec, CATALOG_ALIASES.kind))) ? 'service' : 'product';
+    const unit = pick(rec, CATALOG_ALIASES.unit) || null;
+    const source = pick(rec, CATALOG_ALIASES.source) || null;
+    const listDate = pick(rec, CATALOG_ALIASES.date) || null;
     const existing = sku
       ? d.one('SELECT * FROM products WHERE shop_id=? AND sku=?', shopId, sku)
       : d.q('SELECT * FROM products WHERE shop_id=? AND active=1', shopId)
           .find((p) => normalizeText(p.name) === normalizeText(name));
     if (existing) {
-      d.run('UPDATE products SET name=?, price=?, stock=?, kind=? WHERE id=?',
-        name, price, kind === 'service' ? null : stock, kind, existing.id);
+      d.run('UPDATE products SET name=?, price=?, stock=?, kind=?, unit=COALESCE(?,unit), catalog_source=COALESCE(?,catalog_source), catalog_date=COALESCE(?,catalog_date) WHERE id=?',
+        name, price, kind === 'service' ? null : stock, kind, unit, source, listDate, existing.id);
       updated++;
     } else {
-      d.addProduct(shopId, { name, sku, price, stock, kind });
+      const createdP = d.addProduct(shopId, { name, sku, price, stock, kind });
+      d.run('UPDATE products SET unit=?, catalog_source=?, catalog_date=? WHERE id=?', unit, source, listDate, createdP.id);
       created++;
     }
   });
@@ -67,6 +74,7 @@ function searchCatalog(d, shopId, query, limit = 5) {
   }).filter((s) => s.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
   return scored.map(({ product: p, score }) => ({
     id: p.id, name: p.name, sku: p.sku, price: p.price, kind: p.kind,
+    unit: p.unit || null, catalogSource: p.catalog_source || null, catalogDate: p.catalog_date || null,
     available: p.available, inStock: p.stock == null || p.available > 0, score,
   }));
 }

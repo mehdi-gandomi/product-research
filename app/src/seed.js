@@ -17,6 +17,21 @@ function seed(db) {
   const order = d.createOrder(shop.id, { title: 'مانتو مشکی سایز M', amount: 1450000, shippingFee: 80000, channelKind: 'instagram', customerName: 'سارا محمدی', mobile: '09123456789', conversationId: conv.id, ownerUserId: admin.id, nextAction: 'بررسی رسید بیعانه', items: [{ productId: p1.id, qty: 1 }] });
   d.addPayment(shop.id, order.id, { amount: 500000, method: 'card_to_card', receiptHash: 'demo-receipt-1' });
   d.addTemplate(shop.id, 'اعلام مبلغ', 'مبلغ سفارش با هزینه ارسال مشخص شد؛ لطفاً رسید را همین‌جا بفرستید تا سفارش قطعی شود.');
+  // Instagram automation samples so the simulator works out of the box
+  const { saveRule, saveFlow } = require('./instagram');
+  saveRule(d, shop.id, { kind: 'welcome', name: 'خوش‌آمد دایرکت',
+    replyText: 'سلام! به فروشگاه ما خوش آمدید 🌸 قیمت و موجودی هر محصول را همین‌جا بپرسید یا از دکمه‌ها انتخاب کنید.' });
+  saveRule(d, shop.id, { kind: 'keyword', name: 'لیدمگنت قیمت', keyword: 'قیمت',
+    replyText: 'سلام! لیست قیمت و لینک سفارش رو برات فرستادم 👇', linkUrl: 'https://example.com/price-list', buttonText: 'مشاهده لیست قیمت' });
+  saveRule(d, shop.id, { kind: 'story', name: 'پاسخ استوری', keyword: 'قیمت',
+    replyText: 'سلام! قیمت و موجودی محصول استوری رو همین‌جا بپرس تا از کاتالوگ دقیق بگم.' });
+  saveFlow(d, shop.id, { name: 'شروع خرید', triggerKeyword: 'شروع', steps: [
+    { id: 'start', text: 'سلام! چی لازم داری؟', choices: [
+      { label: 'مشاهده محصولات', next: 'products' }, { label: 'سؤال دارم', next: 'ask' },
+      { label: 'صحبت با فروشنده', next: 'human' }] },
+    { id: 'ask', text: 'سؤالت رو بپرس؛ قیمت و موجودی رو از کاتالوگ جواب می‌دم.', choices: [
+      { label: 'مشاهده محصولات', next: 'products' }, { label: 'تمام', next: 'end' }] },
+  ] });
   d.addTemplate(shop.id, 'کد رهگیری', 'سفارش شما ارسال شد و کد رهگیری در خلاصه سفارش قابل مشاهده است.');
   return shop.id;
 }

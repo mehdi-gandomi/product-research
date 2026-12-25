@@ -9,6 +9,7 @@ const { importCatalog, searchCatalog, priceInquiryReply, importWooCommerceOrders
 const { createBotClient, handleBotUpdate, BOT_PROVIDERS } = require('./bots');
 const { llmStatus, setLlmConfig, testLlmConnection, analyzeOrderText } = require('./llm');
 const { sttStatus, setSttConfig, testSttConnection, transcribeAudio } = require('./stt');
+const ig = require('./instagram');
 
 function createServer(dbFile, opts = {}) {
   const db = openDb(dbFile || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'sefareshyar.db'));
@@ -47,7 +48,27 @@ function createServer(dbFile, opts = {}) {
       if (p === '/app.js') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8'), 'text/javascript; charset=utf-8');
       if (p === '/styles.css') return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8'), 'text/css; charset=utf-8');
       if (p === '/api/health') return send(res, 200, { ok: true,
-        bots: Object.fromEntries(Object.keys(BOT_PROVIDERS).map((k) => [k, createBotClient(k, opts).configured])) });
+        bots: Object.fromEntries(Object.keys(BOT_PROVIDERS).map((k) => [k, createBotClient(k, opts).configured])),
+        instagram: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN) });
+      // Instagram webhook: GET verification handshake + POST events (official Meta API).
+      // Signature checked with INSTAGRAM_APP_SECRET from .env when set.
+      if (p === '/api/webhooks/instagram' && req.method === 'GET') {
+        const v = ig.verifyWebhook(Object.fromEntries(url.searchParams), opts.env || process.env);
+        return v.ok ? send(res, 200, v.challenge, 'text/plain; charset=utf-8')
+          : send(res, 403, { error: 'verify token mismatch' });
+      }
+      if (p === '/api/webhooks/instagram' && req.method === 'POST') {
+        if (rateLimited(req)) return send(res, 429, { error: 'rate limited' });
+        const raw = await readRaw(req);
+        const env = opts.env || process.env;
+        if (env.INSTAGRAM_APP_SECRET) {
+          const sig = ig.verifySignature(raw, req.headers['x-hub-signature-256'], env);
+          if (!sig.ok) return send(res, 401, { error: 'bad signature' });
+        }
+        let parsed = {}; try { parsed = JSON.parse(raw || '{}'); } catch { return send(res, 400, { error: 'bad json' }); }
+        const client = opts.igClient || ig.createIgClient({ env, fetchFn: opts.igFetch });
+        return send(res, 200, await ig.handleIgWebhook(d, shopId, parsed, client, { env, llmFetch: opts.llmFetch }));
+      }
       // Optional admin token: when ADMIN_TOKEN is set, every /api route except
       // health, public form and webhooks requires it (header x-admin-token).
       const adminToken = opts.adminToken ?? process.env.ADMIN_TOKEN;
@@ -55,6 +76,7 @@ function createServer(dbFile, opts = {}) {
           && p !== '/api/public/order' && !p.startsWith('/api/webhooks/')
           && req.headers['x-admin-token'] !== adminToken) return send(res, 401, { error: 'admin token required' });
       if (p === '/api/dashboard' && req.method === 'GET') return send(res, 200, d.dashboard(shopId));
+      if (p === '/api/instagram' && req.method === 'GET') return send(res, 200, ig.igStatus(d, shopId, opts.env || process.env));
       // LLM management: keys stay in .env; panel only sees configured status
       if (p === '/api/llm' && req.method === 'GET') return send(res, 200, llmStatus(d, shopId));
       if (p === '/api/stt' && req.method === 'GET') return send(res, 200, sttStatus(d, shopId));
@@ -103,6 +125,16 @@ function createServer(dbFile, opts = {}) {
       if (p === '/api/catalog/search' && req.method === 'GET') return send(res, 200, { results: searchCatalog(d, shopId, url.searchParams.get('q') || '') });
       if (p === '/api/price-inquiry' && req.method === 'POST') return send(res, 200, priceInquiryReply(d, shopId, body.query || ''));
       if (p === '/api/import/woocommerce' && req.method === 'POST') return send(res, 200, importWooCommerceOrders(d, shopId, body));
+      // Instagram automation panel API (tokens never leave .env)
+      if (p === '/api/instagram/rules' && req.method === 'POST') return send(res, 201, ig.saveRule(d, shopId, body));
+      if ((match = m(/^\/api\/instagram\/rules\/(\d+)\/delete$/))) return send(res, 200, ig.deleteRule(d, shopId, +match[1]));
+      if (p === '/api/instagram/flows' && req.method === 'POST') return send(res, 201, ig.saveFlow(d, shopId, body));
+      if ((match = m(/^\/api\/instagram\/flows\/(\d+)\/delete$/))) return send(res, 200, ig.deleteFlow(d, shopId, +match[1]));
+      if (p === '/api/instagram/settings' && req.method === 'POST') return send(res, 200, ig.setIgSettings(d, shopId, body));
+      if ((match = m(/^\/api\/instagram\/conversations\/(\d+)\/(pause|resume)$/)))
+        return send(res, 200, ig.setAutomationPaused(d, shopId, +match[1], match[2] === 'pause'));
+      if (p === '/api/instagram/simulate' && req.method === 'POST')
+        return send(res, 200, await ig.simulate(d, shopId, body, { llmFetch: opts.llmFetch }));
       // Bot webhooks (Telegram / Bale). Secret header checked when WEBHOOK_SECRET is set.
       if ((match = m(/^\/api\/webhooks\/(telegram|bale)$/)) && req.method === 'POST') {
         if (rateLimited(req)) return send(res, 429, { error: 'rate limited' });

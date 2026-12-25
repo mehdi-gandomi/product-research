@@ -116,4 +116,21 @@ async function analyzeOrderText(d, shopId, text, fetchImpl) {
   }
 }
 
-module.exports = { PROVIDERS, llmConfig, llmStatus, setLlmConfig, testLlmConnection, analyzeOrderText };
+// Grounded chat for Instagram DM fallback. Returns null when no provider/key
+// is configured or the call fails, so callers fall back to offline behaviour.
+async function llmChat(d, shopId, messages, fetchImpl) {
+  const cfg = llmConfig(d, shopId);
+  if (!cfg.baseUrl || (cfg.keyEnv && !cfg.configured) || !cfg.model) return null;
+  try {
+    const r = await llmFetch(cfg, '/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: cfg.model, temperature: 0, messages }),
+    }, fetchImpl);
+    if (!r.ok) return null;
+    const j = await r.json().catch(() => ({}));
+    const content = j.choices?.[0]?.message?.content;
+    return content ? String(content).trim() : null;
+  } catch { return null; }
+}
+
+module.exports = { PROVIDERS, llmConfig, llmStatus, setLlmConfig, testLlmConnection, analyzeOrderText, llmChat };
