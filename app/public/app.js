@@ -46,7 +46,7 @@ function orderCard(o) {
     <div class="order-top">
       <div><div class="order-title">${esc(o.title)}</div>
       <p class="next-action">اقدام بعدی: ${esc(o.next_action || '—')}</p></div>
-      <div class="row">${channelBadge(o.channel_kind)}<span class="badge">${STAGE_LABEL[o.stage] || esc(o.stage)}</span></div>
+      <div class="row">${channelBadge(o.channel_kind)}<span class="badge">${STAGE_LABEL[o.stage] || esc(o.stage)}</span>${o.category ? `<span class="badge">${esc(o.category)}</span>` : ''}${(o.tags || []).map((t) => `<span class="badge">#${esc(t)}</span>`).join('')}</div>
     </div>
     <div class="money">
       <div><span>مبلغ کل</span><b>${fa(f.total)} تومان</b></div>
@@ -55,7 +55,7 @@ function orderCard(o) {
       <div><span>نسخه سفارش</span><b>${fa(o.current_version)}</b></div>
     </div>
     ${pending.map((p) => `<div class="receipt"><span>رسید ${fa(p.amount)} تومان منتظر بررسی است</span><button class="primary" onclick="review(${p.id},'approved')">تأیید رسید</button><button class="ghost" onclick="review(${p.id},'rejected')">رد</button></div>`).join('')}
-    <div class="actions">${primaryAction(o)}<button onclick="pay(${o.id})">ثبت پرداخت</button></div>
+    <div class="actions">${primaryAction(o)}<button onclick="pay(${o.id})">ثبت پرداخت</button>${o.source_url ? `<a class="btn-link" href="${esc(o.source_url)}" target="_blank" rel="noopener noreferrer">مشاهدهٔ منبع ↗</a>` : ''}</div>
     <details class="more"><summary>اقدام‌های بیشتر</summary>
       <div class="actions">
         <button onclick="stage(${o.id},'confirmed')">تأیید</button>
@@ -63,6 +63,7 @@ function orderCard(o) {
         <button onclick="ship(${o.id})">ثبت ارسال</button>
         <button onclick="stage(${o.id},'delivered')">تحویل شد</button>
         <button onclick="stage(${o.id},'cancelled')">لغو سفارش</button>
+        <button onclick="editMeta(${o.id},'${esc(o.category || '')}','${esc((o.tags || []).join('، '))}','${esc(o.source_url || '')}')">ویرایش دسته/برچسب/منبع</button>
         <span class="badge">ارسال: ${esc(o.shipping_status)}</span>
       </div>
     </details>
@@ -152,6 +153,13 @@ window.stage = async (id, stage) => { await api(`/api/orders/${id}/stage`, { sta
 window.review = async (id, decision) => { await api(`/api/payments/${id}/review`, { decision }); toast(decision === 'approved' ? 'رسید تأیید شد' : 'رسید رد شد'); load(); };
 window.pay = async (id) => { const amount = Number(prompt('مبلغ پرداخت (تومان)')); if (!amount) return; await api(`/api/orders/${id}/payments`, { amount, method: 'card_to_card' }); toast('پرداخت در صف بررسی رسید ثبت شد'); load(); };
 window.ship = async (id) => { const trackingCode = prompt('کد رهگیری'); if (trackingCode === null) return; await api(`/api/orders/${id}/shipping`, { status: 'shipped', trackingCode }); toast('ارسال ثبت شد'); load(); };
+window.editMeta = async (id, category, tags, sourceUrl) => {
+  const c = prompt('دستهٔ سفارش', category); if (c === null) return;
+  const t = prompt('برچسب‌ها (با ویرگول جدا کن)', tags); if (t === null) return;
+  const u = prompt('لینک منبع (خالی = حذف)', sourceUrl); if (u === null) return;
+  await api(`/api/orders/${id}/meta`, { category: c, tags: t, sourceUrl: u || null });
+  toast('دسته و برچسب به‌روز شد'); load();
+};
 window.convert = async (id) => { const title = prompt('عنوان سفارش'); if (!title) return; const amount = Number(prompt('مبلغ (تومان)')); await api(`/api/conversations/${id}/convert`, { title, amount }); toast('گفت‌وگو به سفارش تبدیل شد'); load(); };
 document.getElementById('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-tab]');
@@ -178,8 +186,16 @@ document.getElementById('saveOrder').onclick = async (e) => {
   btn.disabled = true; btn.textContent = 'در حال ثبت…';
   try {
     const f = new FormData(document.getElementById('orderForm'));
-    await api('/api/orders', { title: f.get('title'), customerName: f.get('customerName'), mobile: f.get('mobile'),
-      channelKind: f.get('channelKind'), amount: Number(f.get('amount')), shippingFee: Number(f.get('shippingFee') || 0) });
+    const base = { title: f.get('title') || undefined, customerName: f.get('customerName') || undefined, mobile: f.get('mobile') || undefined,
+      channelKind: f.get('channelKind'), amount: f.get('amount') ? Number(f.get('amount')) : undefined,
+      shippingFee: Number(f.get('shippingFee') || 0), sourceUrl: f.get('sourceUrl') || undefined,
+      category: f.get('category') || undefined, tags: f.get('tags') || undefined };
+    const paste = (f.get('pasteText') || '').trim();
+    if (paste) await api('/api/orders/manual', { ...base, text: paste });
+    else {
+      if (!base.title || base.amount === undefined) throw new Error('عنوان و مبلغ را وارد کن، یا متن سفارش را بچسبان');
+      await api('/api/orders', base);
+    }
     dialog.close(); document.getElementById('orderForm').reset();
     toast('سفارش ثبت شد'); tab = 'orders';
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));

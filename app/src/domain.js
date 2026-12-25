@@ -18,6 +18,33 @@ const ROLES = { owner: ['*'], admin: ['orders', 'conversations', 'customers', 'p
 
 class DomainError extends Error { constructor(msg, code) { super(msg); this.code = code || 'domain'; } }
 
+const normalizeDigits = (s) => String(s || '').replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+function cleanSourceUrl(url) {
+  if (!url) return null;
+  const u = String(url).trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(u)) throw new DomainError('source link must be http(s)', 'source_url');
+  return u;
+}
+function cleanTags(tags) {
+  const list = Array.isArray(tags) ? tags : String(tags || '').split(/[,،]/);
+  return [...new Set(list.map((t) => String(t).trim()).filter(Boolean))].slice(0, 20);
+}
+// Parse a pasted order message (from Instagram/WhatsApp/Telegram DM, or typed by hand):
+// extracts source link, Iranian mobile, amount (تومان) and a title. No platform access needed.
+function parsePastedOrder(text) {
+  const raw = String(text || '').trim();
+  if (!raw) throw new DomainError('متن سفارش خالی است', 'manual_entry');
+  const norm = normalizeDigits(raw);
+  const urlMatch = norm.match(/https?:\/\/[^\s]+/i);
+  const mobileMatch = norm.replace(/[\s-]/g, '').match(/(?:\+98|0098|0)?(9\d{9})/);
+  const amountMatch = norm.match(/([\d][\d,٬.]*)\s*(?:تومان|تومن)/) || norm.match(/(?:مبلغ|قیمت)[:：]?\s*([\d][\d,٬.]*)/);
+  const amount = amountMatch ? Number(amountMatch[1].replace(/[,٬.]/g, '')) : 0;
+  const titleLine = raw.split(/\n/).map((l) => l.trim()).find((l) => l && !/^https?:\/\//i.test(l)) || 'سفارش دستی';
+  return { title: titleLine.slice(0, 120), amount: Number.isFinite(amount) ? amount : 0,
+    mobile: mobileMatch ? `0${mobileMatch[1]}` : null,
+    sourceUrl: urlMatch ? urlMatch[0].replace(/[).,،]+$/, '') : null, sourceText: raw };
+}
+
 function createDomain(db) {
   const q = (sql, ...p) => db.prepare(sql).all(...p);
   const one = (sql, ...p) => db.prepare(sql).get(...p);
@@ -139,7 +166,7 @@ function createDomain(db) {
     return { total, paid, refunded, balance, status };
   }
   function decorateOrder(shopId, o) {
-    return { ...o, custom: JSON.parse(o.custom || '{}'), financials: financials(shopId, o.id),
+    return { ...o, custom: JSON.parse(o.custom || '{}'), tags: JSON.parse(o.tags || '[]'), financials: financials(shopId, o.id),
       versions: q('SELECT * FROM order_versions WHERE shop_id=? AND order_id=? ORDER BY version', shopId, o.id),
       payments: q('SELECT * FROM payments WHERE shop_id=? AND order_id=? ORDER BY id', shopId, o.id) };
   }
@@ -148,7 +175,8 @@ function createDomain(db) {
     needShop(shopId);
     const { title, amount = 0, shippingFee = 0, channelKind = 'instagram', customerName, mobile,
       conversationId = null, ownerUserId = null, nextAction = 'بررسی سفارش', dueAt = null,
-      custom = {}, items = [], capacityStage = null, capacityDay = null, reserveMinutes = 120, idempotencyKey = null, externalId = null } = input;
+      custom = {}, items = [], capacityStage = null, capacityDay = null, reserveMinutes = 120, idempotencyKey = null, externalId = null,
+      sourceUrl = null, sourceText = null, category = null, tags = [] } = input;
     if (idempotencyKey) {
       const prev = one('SELECT result FROM idempotency_keys WHERE shop_id=? AND key=?', shopId, idempotencyKey);
       if (prev) return decorateOrder(shopId, scoped('orders', shopId, JSON.parse(prev.result).orderId));
@@ -166,8 +194,8 @@ function createDomain(db) {
         const c = capacityStatus(shopId, capacityStage, capacityDay);
         if (c.capacity != null && c.free < 1) throw new DomainError(`capacity full: ${capacityStage}`, 'capacity');
       }
-      const orderId = Number(run(`INSERT INTO orders(shop_id,customer_id,conversation_id,channel_kind,title,amount,shipping_fee,owner_user_id,next_action,due_at,custom,external_id)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, shopId, customerId, conversationId, channelKind, title, amount, shippingFee, ownerUserId, nextAction, dueAt, JSON.stringify(custom), externalId ? String(externalId) : null).lastInsertRowid);
+      const orderId = Number(run(`INSERT INTO orders(shop_id,customer_id,conversation_id,channel_kind,title,amount,shipping_fee,owner_user_id,next_action,due_at,custom,external_id,source_url,source_text,category,tags)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, shopId, customerId, conversationId, channelKind, title, amount, shippingFee, ownerUserId, nextAction, dueAt, JSON.stringify(custom), externalId ? String(externalId) : null, cleanSourceUrl(sourceUrl), sourceText || null, category || null, JSON.stringify(cleanTags(tags))).lastInsertRowid);
       run('INSERT INTO order_versions(shop_id,order_id,version,snapshot,status) VALUES(?,?,?,?,?)',
         shopId, orderId, 1, JSON.stringify({ title, amount, shippingFee, custom }), 'confirmed');
       const expires = new Date(Date.now() + reserveMinutes * 60000).toISOString();
@@ -319,12 +347,41 @@ function createDomain(db) {
     return one('SELECT * FROM reply_templates WHERE id=?', id);
   }
 
+  // Manual entry without Telegram/Instagram: paste order text and/or source link.
+  // Explicit fields in input override parsed values; manual category/tags are kept as set.
+  function manualEntry(shopId, input = {}) {
+    const parsed = input.text ? parsePastedOrder(input.text) : {};
+    const order = createOrder(shopId, {
+      title: input.title || parsed.title || 'سفارش دستی',
+      amount: input.amount ?? parsed.amount ?? 0,
+      shippingFee: input.shippingFee || 0,
+      channelKind: input.channelKind || 'phone',
+      customerName: input.customerName, mobile: input.mobile || parsed.mobile,
+      sourceUrl: input.sourceUrl || parsed.sourceUrl, sourceText: parsed.sourceText || input.text || null,
+      category: input.category || null, tags: input.tags || [],
+      nextAction: input.nextAction || 'بررسی سفارش دستی', custom: input.custom || {},
+    });
+    event(shopId, 'order', order.id, 'manual_entry', { hasSource: !!order.source_url });
+    return order;
+  }
+  // Manual panel controls: edit category/tags/source link by hand (never overwritten by bots/imports).
+  function updateOrderMeta(shopId, orderId, { category, tags, sourceUrl } = {}) {
+    const o = scoped('orders', shopId, orderId);
+    run("UPDATE orders SET category=?, tags=?, source_url=?, updated_at=datetime('now') WHERE id=?",
+      category === undefined ? o.category : (category || null),
+      JSON.stringify(tags === undefined ? JSON.parse(o.tags || '[]') : cleanTags(tags)),
+      sourceUrl === undefined ? o.source_url : cleanSourceUrl(sourceUrl), orderId);
+    event(shopId, 'order', orderId, 'meta_edited', { category: category ?? o.category });
+    return decorateOrder(shopId, scoped('orders', shopId, orderId));
+  }
+
   function repeatOrder(shopId, orderId) {
     const o = scoped('orders', shopId, orderId);
     const customer = o.customer_id ? one('SELECT * FROM customers WHERE shop_id=? AND id=?', shopId, o.customer_id) : null;
     const order = createOrder(shopId, { title: o.title, amount: o.amount, shippingFee: o.shipping_fee,
       channelKind: o.channel_kind, customerName: customer?.name, mobile: customer?.mobile,
-      ownerUserId: o.owner_user_id, nextAction: 'تأیید سفارش تکراری', custom: JSON.parse(o.custom || '{}') });
+      ownerUserId: o.owner_user_id, nextAction: 'تأیید سفارش تکراری', custom: JSON.parse(o.custom || '{}'),
+      sourceUrl: o.source_url, sourceText: o.source_text, category: o.category, tags: JSON.parse(o.tags || '[]') });
     event(shopId, 'order', order.id, 'repeated_from', { fromOrderId: orderId });
     return order;
   }
@@ -373,6 +430,6 @@ function createDomain(db) {
     assignConversation, addProduct, getProduct, setCapacity, capacityStatus, createOrder,
     convertConversation, changeOrder, confirmVersion, addPayment, reviewPayment, refund,
     setStage, setShipping, releaseExpiredReservations, dashboard, report, exportCsv, addTemplate,
-    financials, receiptHash, repeatOrder, generateReminders, financialAudit, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };
+    financials, receiptHash, repeatOrder, manualEntry, updateOrderMeta, generateReminders, financialAudit, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };
 }
-module.exports = { createDomain, DomainError, CHANNELS, BUSINESS_TYPES, STAGE_LABELS };
+module.exports = { createDomain, DomainError, CHANNELS, BUSINESS_TYPES, STAGE_LABELS, parsePastedOrder };

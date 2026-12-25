@@ -61,6 +61,9 @@ function createServer(dbFile, opts = {}) {
       const m = (re) => p.match(re);
       let match;
       if (p === '/api/orders' && req.method === 'POST') return send(res, 201, d.createOrder(shopId, body));
+      // Manual entry: paste order text / source link, no Telegram/Instagram needed
+      if (p === '/api/orders/manual' && req.method === 'POST') return send(res, 201, d.manualEntry(shopId, body));
+      if ((match = m(/^\/api\/orders\/(\d+)\/meta$/))) return send(res, 200, d.updateOrderMeta(shopId, +match[1], body));
       if ((match = m(/^\/api\/orders\/(\d+)\/repeat$/))) return send(res, 201, d.repeatOrder(shopId, +match[1]));
       if ((match = m(/^\/api\/orders\/(\d+)\/stage$/))) return send(res, 200, d.setStage(shopId, +match[1], body.stage, body.nextAction));
       if ((match = m(/^\/api\/orders\/(\d+)\/change$/))) return send(res, 200, d.changeOrder(shopId, +match[1], body));

@@ -1,16 +1,38 @@
+# Sefaresh Yar — local Docker (also usable on a server)
+#   docker compose up --build -d            panel only  -> http://localhost:3000
+#   docker compose --profile bots up -d     panel + Telegram/Bale polling (no webhook/domain)
+#   docker compose --profile backup run --rm backup
+# Data lives in the named volume `sefareshyar-data` (/data/sefareshyar.db + backups);
+# it survives `docker compose down` and image rebuilds. Only `down -v` deletes it.
 services:
   app:
     build: .
     ports:
       - "${PORT:-3000}:3000"
     environment:
-      # Bot tokens come from your shell / .env file; never commit real tokens.
+      # Tokens come from your shell / .env file; never commit real tokens.
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       BALE_BOT_TOKEN: "${BALE_BOT_TOKEN:-}"
       WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
       RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-120}"
     volumes:
       - sefareshyar-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+  bots:
+    build: .
+    profiles: ["bots"]
+    environment:
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      BALE_BOT_TOKEN: "${BALE_BOT_TOKEN:-}"
+    volumes:
+      - sefareshyar-data:/data
+    command: ["node", "src/bot-poll.js"]
     restart: unless-stopped
   backup:
     build: .

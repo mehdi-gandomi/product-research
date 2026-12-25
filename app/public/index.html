@@ -33,7 +33,9 @@
 <dialog id="orderDialog">
   <form method="dialog" id="orderForm">
     <div class="dialog-head"><span class="logo3d small" aria-hidden="true">＋</span><div><h2>ثبت سریع سفارش</h2><p>فقط اطلاعات لازم؛ بقیه بعداً کامل می‌شود.</p></div></div>
-    <label>عنوان سفارش<input name="title" required placeholder="مثلاً مانتو مدل آوا، سایز ۴۰" autocomplete="off"></label>
+    <label>چسباندن متن سفارش (اختیاری؛ از دایرکت/چت کپی کن، خودش عنوان و مبلغ و موبایل و لینک را درمی‌آورد)
+      <textarea name="pasteText" rows="3" placeholder="مثلاً: مانتو مدل آوا سایز ۴۰، مبلغ ۸۵۰٬۰۰۰ تومان، موبایل ۰۹۱۲… و لینک پست"></textarea></label>
+    <label>عنوان سفارش<input name="title" placeholder="مثلاً مانتو مدل آوا، سایز ۴۰" autocomplete="off"></label>
     <div class="form-grid">
       <label>نام مشتری<input name="customerName" autocomplete="name"></label>
       <label>موبایل<input name="mobile" inputmode="tel" autocomplete="tel" placeholder="۰۹۱۲…"></label>
@@ -44,6 +46,9 @@
       </select></label>
       <label>مبلغ (تومان)<input name="amount" type="number" min="0" required inputmode="numeric"></label>
       <label>هزینه ارسال<input name="shippingFee" type="number" min="0" value="0" inputmode="numeric"></label>
+      <label>لینک منبع (پست/چت)<input name="sourceUrl" type="url" dir="ltr" placeholder="https://…"></label>
+      <label>دسته<input name="category" placeholder="مثلاً پوشاک"></label>
+      <label>برچسب‌ها (با ویرگول)<input name="tags" placeholder="VIP، فوری"></label>
     </div>
     <div class="row dialog-actions"><button class="primary grow" id="saveOrder">ثبت سفارش</button><button class="ghost" formnovalidate>انصراف</button></div>
   </form>
