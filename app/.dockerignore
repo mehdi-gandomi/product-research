@@ -1,6 +1,11 @@
 node_modules
 data
 .env
+.env.*
+!.env.example
 .git
 test
 *.md
+*.log
+docker-compose*.yml
+run-*.ps1

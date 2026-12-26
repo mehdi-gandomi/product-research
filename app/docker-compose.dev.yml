@@ -1,0 +1,19 @@
+# Sefaresh Yar — dev override: edit code on Windows, no image rebuild.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile bots up -d
+# Source is bind-mounted read-only over the image; data stays in the named
+# volume sefareshyar-data (/data), so dev and normal mode share the same DB.
+# The app has no npm dependencies, so there is no node_modules to shadow.
+# `node --watch` restarts the process when a mounted file changes.
+services:
+  app:
+    volumes:
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+      - ./package.json:/app/package.json:ro
+    command: ["node", "--watch", "src/server.js"]
+  bots:
+    volumes:
+      - ./src:/app/src:ro
+      - ./package.json:/app/package.json:ro
+    command: ["node", "--watch", "src/bot-poll.js"]

@@ -2,11 +2,16 @@
 #   docker compose up --build -d            panel only  -> http://localhost:3000
 #   docker compose --profile bots up -d     panel + Telegram/Bale polling (no webhook/domain)
 #   docker compose --profile backup run --rm backup
+# Dev mode (source bind-mounted, no rebuild on code changes):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 # Data lives in the named volume `sefareshyar-data` (/data/sefareshyar.db + backups);
 # it survives `docker compose down` and image rebuilds. Only `down -v` deletes it.
+# All services share ONE image (sefareshyar:local) so compose builds it once,
+# not once per service (the dadban 16-minute triple build).
 services:
   app:
     build: .
+    image: sefareshyar:local
     ports:
       - "${PORT:-3000}:3000"
     environment:
@@ -19,13 +24,15 @@ services:
     volumes:
       - sefareshyar-data:/data
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      # bookworm-slim has no wget; use node's built-in fetch.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
     restart: unless-stopped
   bots:
     build: .
+    image: sefareshyar:local
     profiles: ["bots"]
     environment:
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
@@ -36,6 +43,7 @@ services:
     restart: unless-stopped
   backup:
     build: .
+    image: sefareshyar:local
     profiles: ["backup"]
     environment:
       BACKUP_KEEP: "${BACKUP_KEEP:-14}"
