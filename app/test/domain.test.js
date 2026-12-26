@@ -57,9 +57,13 @@ test('sprint4: stock reservation single winner, expiry release, capacity, cancel
   assert.throws(() => d.createOrder(shop.id, { title: 'دو', amount: 100, items: [{ productId: p.id }] }), /insufficient stock/);
   d.setStage(shop.id, o.id, 'cancelled');
   assert.equal(d.getProduct(shop.id, p.id).available, 1);
-  d.setCapacity(shop.id, 'preparing', '2026-12-25', 1);
-  d.createOrder(shop.id, { title: 'ظرفیت', amount: 100, capacityStage: 'preparing', capacityDay: '2026-12-25' });
-  assert.throws(() => d.createOrder(shop.id, { title: 'ظرفیت۲', amount: 100, capacityStage: 'preparing', capacityDay: '2026-12-25' }), /capacity full/);
+  const capacityDay = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const nextDay = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  d.setCapacity(shop.id, 'preparing', capacityDay, 1);
+  d.createOrder(shop.id, { title: 'ظرفیت', amount: 100, capacityStage: 'preparing', capacityDay });
+  assert.throws(() => d.createOrder(shop.id, { title: 'ظرفیت۲', amount: 100, capacityStage: 'preparing', capacityDay }), /capacity full/);
+  assert.equal(d.capacityStatus(shop.id, 'preparing', capacityDay).used, 1);
+  assert.equal(d.capacityStatus(shop.id, 'preparing', nextDay).used, 0);
   const p2 = d.addProduct(shop.id, { name: 'موقت', price: 100, stock: 1 });
   d.createOrder(shop.id, { title: 'رزرو موقت', amount: 100, items: [{ productId: p2.id }], reserveMinutes: -1 });
   assert.equal(d.releaseExpiredReservations(shop.id), 1);

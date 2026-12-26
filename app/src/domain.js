@@ -151,7 +151,7 @@ function createDomain(db) {
   }
   function capacityStatus(shopId, stage, day) {
     const slot = one('SELECT * FROM capacity_slots WHERE shop_id=? AND stage=? AND day=?', shopId, stage, day);
-    const used = one("SELECT COALESCE(SUM(qty),0) s FROM reservations WHERE shop_id=? AND stage=? AND status='active' AND date(expires_at)>=date(?)", shopId, stage, day).s;
+    const used = one("SELECT COALESCE(SUM(qty),0) s FROM reservations WHERE shop_id=? AND stage=? AND status='active' AND date(expires_at)=date(?)", shopId, stage, day).s;
     return { stage, day, capacity: slot ? slot.capacity : null, used, free: slot ? slot.capacity - used : null };
   }
 
