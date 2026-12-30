@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\DirectController;
 use App\Http\Controllers\EstelamController;
 use App\Http\Controllers\IntakeController;
 use App\Http\Controllers\OrderDraftController;
@@ -23,6 +24,14 @@ Route::middleware('auth')->group(function () {
         Route::post('/workspace/estelam/convert', 'convert')->name('estelam.convert');
         Route::post('/workspace/estelam/inquiries/{id}/resolve', 'resolveInquiry')->whereNumber('id')->name('estelam.inquiries.resolve');
         Route::post('/api/inquiry/analyze', 'analyze')->middleware('throttle:10,1')->name('estelam.analyze');
+    });
+    // Direct Yar panel actions (before the generic /workspace/{action}).
+    Route::controller(DirectController::class)->group(function () {
+        Route::post('/workspace/direct/toggle', 'toggle')->name('direct.toggle');
+        Route::post('/workspace/direct/settings', 'settings')->name('direct.settings');
+        Route::post('/workspace/direct/rules', 'storeRule')->name('direct.rules.store');
+        Route::post('/workspace/direct/rules/{id}/toggle', 'toggleRule')->whereNumber('id')->name('direct.rules.toggle');
+        Route::post('/workspace/direct/simulate', 'simulate')->name('direct.simulate');
     });
     Route::controller(WorkspaceController::class)->group(function () {
         Route::get('/workspace', 'index')->name('store');

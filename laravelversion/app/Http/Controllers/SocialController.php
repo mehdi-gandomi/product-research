@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\ChannelConnection;
+use App\DirectYar;
 use App\EstelamYar;
 use App\Jobs\ReceivePhoto;
 use App\Jobs\SendReply;
 use App\PersianText;
 use App\Store;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -52,10 +54,11 @@ class SocialController extends Controller
             [$key,$sender,$body] = $message;
             $comment = $message[3] ?? null;
             $photo = $message[4] ?? null;
+            $extra = $message[5] ?? [];
             if (! is_scalar($sender) || ! is_scalar($key) || ! is_string($body) || trim($body) === '') {
                 continue;
             }
-            DB::transaction(function () use ($s, $channel, $key, $sender, $body, $comment, $photo, $canSend) {
+            DB::transaction(function () use ($s, $channel, $key, $sender, $body, $comment, $photo, $canSend, $extra) {
                 if ($s->rows('inbox_events')->where('channel', $channel)->where('external_id', $key)->exists()) {
                     return;
                 }
@@ -76,10 +79,45 @@ class SocialController extends Controller
                 }
                 if ($comment !== null) {
                     if (! ($chat->automation_paused ?? false) && $canSend) {
+                        // Direct Yar sits beside the old keyword private
+                        // reply: while the module is off nothing here runs
+                        // and behaviour is exactly as before; a comment no
+                        // Direct Yar rule matches also falls through.
+                        $direct = new DirectYar($s);
+                        if ($channel === 'instagram' && $direct->enabled()) {
+                            $result = $direct->handleComment(
+                                $id, $body, $comment['id'], $comment['media'] ?: null,
+                                $extra['following'] ?? null,
+                                commentAt: $extra['at'] ?? null,
+                            );
+                            if (! in_array($result['status'], ['no_rule', 'no_product', 'module_off', 'paused', 'duplicate'], true)) {
+                                if ($result['reply'] !== null) {
+                                    SendReply::enqueue($s, $id, mb_substr($result['reply'], 0, 950), 'comment:'.$comment['id'], true, $comment['id'], $result['options']);
+                                }
+
+                                return;
+                            }
+                        }
                         $this->privateReply($s, $id, $comment, $body);
                     }
 
                     return;
+                }
+                if ($channel === 'instagram' && ! ($chat->automation_paused ?? false) && $canSend) {
+                    $direct = new DirectYar($s);
+                    if ($direct->enabled()) {
+                        $result = $direct->handleDm(
+                            $id, $body, $extra['payload'] ?? null, $extra['following'] ?? null,
+                            messageAt: $extra['at'] ?? null, messageId: (string) $key,
+                        );
+                        if ($result !== null) {
+                            if ($result['reply'] !== null) {
+                                SendReply::enqueue($s, $id, mb_substr($result['reply'], 0, 950), hash('sha256', $channel.'|'.$key), true, null, $result['options']);
+                            }
+
+                            return;
+                        }
+                    }
                 }
                 if (($chat->automation_paused ?? false) || ! preg_match('~^(/order|سفارش|قیمت|/price|استعلام)\s+(.+)$~u', trim($body), $match)) {
                     return;
@@ -221,11 +259,22 @@ class SocialController extends Controller
                     if (! $id || ! $sender || (string) $sender === (string) ($entry['id'] ?? '')) {
                         continue;
                     }
-                    yield ['comment:'.$id, $sender, $value['text'] ?? null, ['id' => (string) $id, 'media' => (string) ($value['media']['id'] ?? '')]];
+                    yield ['comment:'.$id, $sender, $value['text'] ?? null, ['id' => (string) $id, 'media' => (string) ($value['media']['id'] ?? '')], null, [
+                        'following' => isset($value['following']) ? (bool) $value['following'] : null,
+                        'at' => isset($value['created_time']) && is_numeric($value['created_time'])
+                            ? Carbon::createFromTimestamp((int) $value['created_time']) : null,
+                    ]];
                 }
                 foreach ($entry['messaging'] ?? [] as $event) {
                     if (empty($event['message']['is_echo'])) {
-                        yield [$event['message']['mid'] ?? null, $event['sender']['id'] ?? null, $event['message']['text'] ?? null];
+                        $payload = $event['message']['quick_reply']['payload'] ?? null;
+                        yield [$event['message']['mid'] ?? null, $event['sender']['id'] ?? null,
+                            $event['message']['text'] ?? $payload, null, null, [
+                                'payload' => $payload,
+                                'following' => isset($event['following']) ? (bool) $event['following'] : null,
+                                'at' => isset($event['timestamp']) && is_numeric($event['timestamp'])
+                                    ? Carbon::createFromTimestampMs((int) $event['timestamp']) : null,
+                            ]];
                     }
                 }
             } else {

@@ -120,3 +120,15 @@ input[readonly]{background:#f0f5f6}
 .daily-actions .export{margin-inline-start:0}
 article.is-overdue{border-inline-start:4px solid #b3212c}
 @media(max-width:740px){.daily-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(6,minmax(78vw,1fr))}}
+
+/* Direct Yar (phase 3): simulator transcript + scenario buttons */
+.direct-scenarios{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
+.direct-scenarios form{margin:0}
+.direct-transcript{display:grid;gap:9px;margin-top:16px}
+.direct-line{margin:0;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:#f7fafc;white-space:pre-line;max-width:88%}
+.direct-line strong{display:block;font-size:13px;color:var(--accent)}
+.direct-customer{justify-self:start;background:#e6f1f3}
+.direct-bot{justify-self:end;background:white}
+.direct-system{justify-self:center;background:#fff4e0;color:#9b5304;max-width:100%}
+.direct-system strong{color:#9b5304}
+@media(max-width:740px){.direct-line{max-width:100%}.direct-scenarios form{flex:1 1 100%}.direct-scenarios button{width:100%}}

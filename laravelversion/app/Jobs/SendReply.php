@@ -20,9 +20,9 @@ class SendReply implements ShouldQueue
 
     public function __construct(public int $shop, public int $outbox) {}
 
-    public static function enqueue(Store $store, int $chatId, string $body, string $key, bool $automatic = true, ?string $commentId = null): void
+    public static function enqueue(Store $store, int $chatId, string $body, string $key, bool $automatic = true, ?string $commentId = null, array $quickReplies = []): void
     {
-        $row = $store->add('outbox', ['kind' => 'social', 'entity_id' => $chatId, 'dedupe_key' => $key, 'payload' => json_encode(compact('body', 'automatic', 'commentId'))]);
+        $row = $store->add('outbox', ['kind' => 'social', 'entity_id' => $chatId, 'dedupe_key' => $key, 'payload' => json_encode(compact('body', 'automatic', 'commentId', 'quickReplies'))]);
         self::dispatch($store->shop, $row)->afterCommit();
     }
 
@@ -60,7 +60,13 @@ class SendReply implements ShouldQueue
             }
             $request->withToken($token);
             $recipient = isset($payload->commentId) ? ['comment_id' => $payload->commentId] : ['id' => $target];
-            $data = $channel === 'instagram' ? ['recipient' => $recipient, 'message' => ['text' => $body]] : ['messaging_product' => 'whatsapp', 'to' => $target, 'type' => 'text', 'text' => ['body' => $body]];
+            $message = ['text' => $body];
+            if ($channel === 'instagram' && ! empty($payload->quickReplies)) {
+                $message['quick_replies'] = collect($payload->quickReplies)->take(13)
+                    ->map(fn ($option) => ['content_type' => 'text', 'title' => mb_substr((string) $option->title, 0, 20), 'payload' => (string) $option->payload])
+                    ->values()->all();
+            }
+            $data = $channel === 'instagram' ? ['recipient' => $recipient, 'message' => $message] : ['messaging_product' => 'whatsapp', 'to' => $target, 'type' => 'text', 'text' => ['body' => $body]];
         }
         try {
             $response = $request->post($url, $data);

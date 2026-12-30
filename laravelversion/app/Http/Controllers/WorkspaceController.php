@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\ChannelConnection;
 use App\DailyReport;
+use App\DirectYar;
 use App\EstelamYar;
 use App\Jobs\SendReply;
 use App\Models\Order;
@@ -25,7 +26,7 @@ class WorkspaceController extends Controller
     public function index(Request $request)
     {
         $s = $this->store();
-        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,direct,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
         abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
         $tab = $request->query('tab') ?? 'orders';
         $members = $s->rows('users')->pluck('name', 'id');
@@ -59,6 +60,18 @@ class WorkspaceController extends Controller
             return view('store', $viewData + compact(
                 'estelam', 'priceLists', 'priceItems', 'estelamResults',
                 'historyItem', 'priceHistory', 'unanswered', 'recentInquiries', 'importPreview'
+            ));
+        }
+        if ($tab === 'direct') {
+            $direct = new DirectYar($s);
+            $directRules = $direct->rules();
+            $directProducts = $s->rows('products')->where('active', 1)->orderBy('name')->get();
+            $directStats = $direct->campaignStats();
+            $directSessions = $s->rows('direct_sessions')->latest('id')->limit(20)->get();
+            $simulator = session('direct_simulator');
+
+            return view('store', $viewData + compact(
+                'direct', 'directRules', 'directProducts', 'directStats', 'directSessions', 'simulator'
             ));
         }
         if ($tab === 'reports') {
