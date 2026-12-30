@@ -27,7 +27,7 @@ return [
     'conversation_status' => ['open' => 'Open', 'closed' => 'Closed'],
     'tabs' => [
         'orders' => 'Orders', 'new' => 'New order', 'board' => 'Status board', 'inbox' => 'Inbox',
-        'inventory' => 'Products & capacity', 'estelam' => 'Estelam Yar', 'nobat' => 'Nobat Yar', 'direct' => 'Direct Yar', 'finance' => 'Receipts', 'reports' => 'Reports', 'team' => 'Team',
+        'inventory' => 'Products & capacity', 'estelam' => 'Estelam Yar', 'nobat' => 'Nobat Yar', 'tamas' => 'Tamas Yar', 'direct' => 'Direct Yar', 'finance' => 'Receipts', 'reports' => 'Reports', 'team' => 'Team',
     ],
     'nav' => [
         'sections' => 'Shop sections', 'new_order' => 'Create a new order', 'orders_list' => 'Order list',

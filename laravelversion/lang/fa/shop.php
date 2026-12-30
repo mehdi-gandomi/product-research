@@ -27,7 +27,7 @@ return [
     'conversation_status' => ['open' => 'باز', 'closed' => 'بسته'],
     'tabs' => [
         'orders' => 'سفارش‌ها', 'new' => 'ثبت سفارش', 'board' => 'برد وضعیت', 'inbox' => 'صندوق پیام',
-        'inventory' => 'کالا و ظرفیت', 'estelam' => 'استعلام‌یار', 'nobat' => 'نوبت‌یار', 'direct' => 'دایرکت‌یار', 'finance' => 'رسیدها', 'reports' => 'گزارش', 'team' => 'تیم',
+        'inventory' => 'کالا و ظرفیت', 'estelam' => 'استعلام‌یار', 'nobat' => 'نوبت‌یار', 'tamas' => 'تماس‌یار', 'direct' => 'دایرکت‌یار', 'finance' => 'رسیدها', 'reports' => 'گزارش', 'team' => 'تیم',
     ],
     'nav' => [
         'sections' => 'بخش‌های فروشگاه', 'new_order' => 'ثبت سفارش جدید', 'orders_list' => 'فهرست سفارش‌ها',

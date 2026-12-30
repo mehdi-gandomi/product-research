@@ -9,6 +9,7 @@ use App\EstelamYar;
 use App\Jobs\SendReply;
 use App\Models\Order;
 use App\Models\User;
+use App\Modules\TamasYar\TamasYar;
 use App\NobatYar;
 use App\Store;
 use Illuminate\Http\Request;
@@ -28,7 +29,7 @@ class WorkspaceController extends Controller
     public function index(Request $request)
     {
         $s = $this->store();
-        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,direct,nobat,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,direct,nobat,tamas,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
         abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
         $tab = $request->query('tab') ?? 'orders';
         $members = $s->rows('users')->pluck('name', 'id');
@@ -92,6 +93,14 @@ class WorkspaceController extends Controller
                 'nobat', 'bookingServices', 'bookingProviders', 'bookingShifts',
                 'providerServices', 'bookings', 'nobatReport', 'nobatPayment', 'bookingLink'
             ));
+        }
+        if ($tab === 'tamas') {
+            $tamas = new TamasYar($s->shop);
+            $tamasStatus = $request->query('call_status');
+            $tamasCalls = $tamas->enabled() ? $tamas->queue($tamasStatus) : collect();
+            $tamasTemplates = $tamas->enabled() ? $tamas->templates() : collect();
+
+            return view('store', $viewData + compact('tamas', 'tamasCalls', 'tamasTemplates', 'tamasStatus'));
         }
         if ($tab === 'reports') {
             $daily = (new DailyReport($s->shop))->summary();
