@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\ChannelConnection;
+use App\EstelamYar;
 use App\Jobs\ReceivePhoto;
 use App\Jobs\SendReply;
+use App\PersianText;
 use App\Store;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -79,10 +81,22 @@ class SocialController extends Controller
 
                     return;
                 }
-                if (($chat->automation_paused ?? false) || ! preg_match('~^(/order|سفارش|قیمت|/price)\s+(.+)$~u', trim($body), $match)) {
+                if (($chat->automation_paused ?? false) || ! preg_match('~^(/order|سفارش|قیمت|/price|استعلام)\s+(.+)$~u', trim($body), $match)) {
                     return;
                 }
                 $items = $s->rows('products')->where('active', 1)->where(fn ($q) => $q->where('sku', trim($match[2]))->orWhere('name', trim($match[2])))->limit(2)->get();
+                // استعلام‌یار sits beside the old commands: while the module
+                // is off nothing below runs and behaviour is exactly as
+                // before; while on, a price-list hit answers with price,
+                // stock and last update, and a miss with no catalog product
+                // is recorded for a human instead of inventing a price.
+                $estelam = new EstelamYar($s);
+                if ($estelam->enabled() && $this->estelamCommand($estelam, $s, $channel, $key, $id, $match, $items->count() === 1, $canSend)) {
+                    return;
+                }
+                if ($match[1] === 'استعلام') {
+                    return;
+                }
                 if ($items->count() !== 1) {
                     return;
                 }
@@ -108,6 +122,56 @@ class SocialController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Handle «قیمت/استعلام X» and «سفارش X [تعداد]» from the price lists.
+     * Returns false to fall through to the previous catalog behaviour when
+     * the list has no hit but the old catalog command would have matched.
+     */
+    private function estelamCommand(EstelamYar $estelam, Store $s, string $channel, mixed $key, int $chatId, array $match, bool $catalogHit, bool $canSend): bool
+    {
+        $argument = trim($match[2]);
+        $isOrder = in_array($match[1], ['سفارش', '/order'], true);
+        $qty = 1;
+        $found = $estelam->search($argument);
+        if ($isOrder && $found->count() !== 1
+            && preg_match('/^(.+?)\s+([0-9۰-۹٠-٩]+)\s*(?:عدد|تا)?$/u', $argument, $qtyMatch)) {
+            $candidate = $estelam->search(trim($qtyMatch[1]));
+            if ($candidate->count() === 1) {
+                $found = $candidate;
+                $argument = trim($qtyMatch[1]);
+                $qty = max(1, PersianText::parseInteger($qtyMatch[2]) ?? 1);
+            }
+        }
+        if ($found->isEmpty() && $catalogHit && $match[1] !== 'استعلام') {
+            return false;
+        }
+        $replyKey = hash('sha256', $channel.'|'.$key);
+        $result = $estelam->inquire($argument, $channel, $chatId, 'chat:'.$replyKey);
+        if (! $isOrder || $found->count() !== 1) {
+            if ($canSend) {
+                SendReply::enqueue($s, $chatId, $result['reply'], $replyKey);
+            }
+
+            return true;
+        }
+        try {
+            $orderId = $estelam->convert(
+                $found->first()->id, $qty, $channel, $replyKey,
+                conversationId: $chatId, inquiryId: $result['inquiry_id'],
+            );
+            if ($canSend) {
+                SendReply::enqueue($s, $chatId, __('shop.messages.order_waiting', ['id' => $orderId]), $replyKey);
+            }
+        } catch (ValidationException $error) {
+            $s->rows('conversations')->where('id', $chatId)->update(['next_action' => $error->getMessage()]);
+            if ($canSend) {
+                SendReply::enqueue($s, $chatId, $error->getMessage(), $replyKey);
+            }
+        }
+
+        return true;
     }
 
     private function privateReply(Store $store, int $chat, array $comment, string $body): void

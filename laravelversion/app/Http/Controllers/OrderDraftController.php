@@ -2,12 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\SpeechTranscriber;
 use App\Store;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Process;
-use Illuminate\Validation\ValidationException;
 
 class OrderDraftController extends Controller
 {
@@ -17,12 +16,7 @@ class OrderDraftController extends Controller
         $fields = $request->validate(['text' => 'required_without:audio|nullable|string|max:5000', 'audio' => 'nullable|file|mimes:wav,mp3,m4a,ogg,webm,oga,mp4|max:10240']);
         $text = $fields['text'] ?? '';
         if ($request->hasFile('audio')) {
-            $file = $request->file('audio');
-            $process = Process::timeout(60)->run([config('services.speech.python'), base_path('resources/transcribe.py'), storage_path('app/private/stt'), $file->getRealPath()]);
-            if (! $process->successful() || ! trim($process->output())) {
-                throw ValidationException::withMessages(['audio' => __('shop.errors.audio_failed')]);
-            }
-            $text = trim($text."\n".$process->output());
+            $text = trim($text."\n".SpeechTranscriber::transcribe($request->file('audio')));
         }
         $text = mb_substr($text, 0, 5000);
         $normalized = strtr($text, array_combine(mb_str_split('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'), str_split('01234567890123456789')));

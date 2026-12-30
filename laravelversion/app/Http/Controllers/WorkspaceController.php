@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\ChannelConnection;
 use App\DailyReport;
+use App\EstelamYar;
 use App\Jobs\SendReply;
 use App\Models\Order;
 use App\Models\User;
@@ -24,7 +25,7 @@ class WorkspaceController extends Controller
     public function index(Request $request)
     {
         $s = $this->store();
-        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30']);
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
         abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
         $tab = $request->query('tab') ?? 'orders';
         $members = $s->rows('users')->pluck('name', 'id');
@@ -36,6 +37,29 @@ class WorkspaceController extends Controller
                 ->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage');
 
             return view('store', $viewData + compact('boardOrders', 'boardCustomers', 'closedCounts'));
+        }
+        if ($tab === 'estelam') {
+            $estelam = new EstelamYar($s);
+            $priceLists = $s->rows('price_lists')->orderByDesc('id')->get();
+            $priceItems = $s->rows('price_items')->orderBy('price_list_id')->orderBy('code')->get()
+                ->groupBy('price_list_id');
+            $estelamResults = $request->filled('q') && $estelam->enabled()
+                ? $estelam->search($request->query('q'), 10) : collect();
+            $historyItem = $request->filled('item')
+                ? $s->rows('price_items')->find($request->integer('item')) : null;
+            $priceHistory = $historyItem
+                ? $s->rows('price_history')->where('price_item_id', $historyItem->id)->orderByDesc('id')->get()
+                : collect();
+            $unanswered = $s->rows('price_inquiries')
+                ->whereIn('status', ['unanswered', 'ambiguous', 'needs_human'])
+                ->orderByDesc('id')->limit(30)->get();
+            $recentInquiries = $s->rows('price_inquiries')->orderByDesc('id')->limit(20)->get();
+            $importPreview = session('estelam_import');
+
+            return view('store', $viewData + compact(
+                'estelam', 'priceLists', 'priceItems', 'estelamResults',
+                'historyItem', 'priceHistory', 'unanswered', 'recentInquiries', 'importPreview'
+            ));
         }
         if ($tab === 'reports') {
             $daily = (new DailyReport($s->shop))->summary();

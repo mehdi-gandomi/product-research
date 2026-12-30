@@ -8,7 +8,7 @@ $role=auth()->user()->role;
 $products=in_array($tab,['new','inventory'])?$s->rows('products')->get():[];
 $variants=in_array($tab,['new','inventory'])?$s->rows('product_variants')->get()->groupBy('product_id'):collect();
 $slots=in_array($tab,['new','inventory'])?$s->rows('capacity_slots')->get():[];
-$icons=['orders'=>'shopping-cart','board'=>'view-columns','inbox'=>'envelope','inventory'=>'archive-box','finance'=>'receipt-percent','reports'=>'chart-bar','team'=>'users'];
+$icons=['orders'=>'shopping-cart','board'=>'view-columns','inbox'=>'envelope','inventory'=>'archive-box','estelam'=>'calculator','finance'=>'receipt-percent','reports'=>'chart-bar','team'=>'users'];
 $names=__('shop.channels');
 $fa=fn($n)=>app()->getLocale()==='fa'?strtr(number_format($n),array_combine(range(0,9),preg_split('//u','۰۱۲۳۴۵۶۷۸۹',-1,PREG_SPLIT_NO_EMPTY))):number_format($n);
 @endphp
