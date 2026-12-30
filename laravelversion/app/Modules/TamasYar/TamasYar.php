@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +24,13 @@ use Illuminate\Validation\ValidationException;
  * (CDR-shaped payloads are adapted here), CSV import, manual panel entry
  * and a local simulator all land in one deduped follow-up queue with
  * priority, an SLA deadline, a next action and a due time.
+ *
+ * Phase 3 completes the panel: unified filters (status, assignee,
+ * source, search, overdue-only), the report (missed / recovered /
+ * converted, recovery and conversion rates, average first-response
+ * time, SLA-overdue count, per-status and per-source breakdowns) and
+ * labeled sample data. The same report feeds the workspace tab and
+ * the standalone Filament page.
  *
  * Phase 2 adds the follow-up itself: editable templates rendered with
  * {shop}/{number}/{name}/{link}, sending through the Messenger contract
@@ -499,17 +507,45 @@ class TamasYar
         return $this->rows('calls')->find($id) ?? abort(404);
     }
 
-    /** Open queue first: highest priority, then earliest due. */
-    public function queue(?string $status = null, ?int $assignee = null): Collection
+    /**
+     * Open queue first: highest priority, then earliest due. Panel
+     * filters (phase 3): status, assignee (0 = unassigned), source,
+     * free-text search over number/name, and overdue-only.
+     */
+    public function queue(?string $status = null, ?int $assignee = null, ?string $source = null, ?string $search = null, bool $overdueOnly = false): Collection
     {
         $query = $this->rows('calls');
         if ($status !== null && in_array($status, self::STATUSES, true)) {
             $query->where('status', $status);
+        } elseif ($status === 'all') {
+            // Every status, still priority ordered.
         } else {
             $query->whereIn('status', self::OPEN_STATUSES);
         }
         if ($assignee !== null) {
-            $query->where('assignee_user_id', $assignee);
+            $assignee === 0
+                ? $query->whereNull('assignee_user_id')
+                : $query->where('assignee_user_id', $assignee);
+        }
+        if ($source !== null && in_array($source, self::SOURCES, true)) {
+            $query->where('source', $source);
+        }
+        if ($search !== null && trim($search) !== '') {
+            $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim($search)).'%';
+            $digits = self::normalizeNumber($search);
+            $query->where(function ($inner) use ($term, $digits) {
+                $inner->whereLike('caller_name', $term)
+                    ->orWhereLike('caller_number', $term);
+                if ($digits !== null) {
+                    $inner->orWhere('caller_number', $digits);
+                }
+            });
+        }
+        if ($overdueOnly) {
+            $query->whereIn('status', self::OPEN_STATUSES)
+                ->where(fn ($inner) => $inner->where('due_at', '<', now())
+                    ->orWhere(fn ($sla) => $sla->whereNull('first_response_at')
+                        ->where('sla_due_at', '<', now())));
         }
 
         return $query->orderByDesc('priority')->orderBy('due_at')->orderByDesc('id')
@@ -520,7 +556,83 @@ class TamasYar
                 $call->sla_breached = $call->sla_due_at !== null && Carbon::parse($call->sla_due_at)->isPast()
                     && $call->first_response_at === null
                     && in_array($call->status, self::OPEN_STATUSES, true);
+                $call->is_sample = is_string($call->external_id)
+                    && str_starts_with($call->external_id, 'sample-');
             });
+    }
+
+    // ---- Report (phase 3) ----
+
+    /**
+     * Missed / recovered / converted counts, recovery and conversion
+     * rates, average first-response minutes and the SLA-overdue count
+     * for a period (by called_at; null bounds mean all time). The
+     * SLA-overdue count is always "right now": open, never responded,
+     * past the SLA deadline. Recovered includes converted, since a
+     * converted call was recovered first.
+     */
+    public function report(?Carbon $from = null, ?Carbon $to = null): array
+    {
+        $period = fn () => $this->rows('calls')
+            ->when($from !== null, fn ($query) => $query->where('called_at', '>=', $from))
+            ->when($to !== null, fn ($query) => $query->where('called_at', '<=', $to));
+
+        $missed = $period()->count();
+        $converted = $period()->where('status', 'converted')->count();
+        $recovered = $period()->whereIn('status', ['recovered', 'converted'])->count();
+        $open = $period()->whereIn('status', self::OPEN_STATUSES)->count();
+
+        $responseMinutes = $period()->whereNotNull('first_response_at')
+            ->get(['called_at', 'first_response_at'])
+            ->map(fn (object $call) => Carbon::parse($call->called_at)
+                ->diffInMinutes(Carbon::parse($call->first_response_at), false))
+            ->filter(fn ($minutes) => $minutes >= 0);
+        $avgResponse = $responseMinutes->isEmpty()
+            ? null : (int) round($responseMinutes->avg());
+
+        $slaOverdue = $this->rows('calls')->whereIn('status', self::OPEN_STATUSES)
+            ->whereNull('first_response_at')->where('sla_due_at', '<', now())->count();
+        $dueOverdue = $this->rows('calls')->whereIn('status', self::OPEN_STATUSES)
+            ->where('due_at', '<', now())->count();
+
+        $byStatus = array_fill_keys(self::STATUSES, 0);
+        foreach ($period()->selectRaw('status, count(*) as total')->groupBy('status')->get() as $row) {
+            $byStatus[$row->status] = (int) $row->total;
+        }
+        $bySource = array_fill_keys(self::SOURCES, 0);
+        foreach ($period()->selectRaw('source, count(*) as total')->groupBy('source')->get() as $row) {
+            if (isset($bySource[$row->source])) {
+                $bySource[$row->source] = (int) $row->total;
+            }
+        }
+        $messages = array_fill_keys(['mock', 'sent', 'failed', 'skipped'], 0);
+        if (Schema::hasTable('tamasyar_messages')) {
+            $messageRows = $this->rows('messages')
+                ->when($from !== null, fn ($query) => $query->where('created_at', '>=', $from))
+                ->when($to !== null, fn ($query) => $query->where('created_at', '<=', $to))
+                ->selectRaw('status, count(*) as total')->groupBy('status')->get();
+            foreach ($messageRows as $row) {
+                if (isset($messages[$row->status])) {
+                    $messages[$row->status] = (int) $row->total;
+                }
+            }
+        }
+
+        return [
+            'missed' => $missed,
+            'recovered' => $recovered,
+            'converted' => $converted,
+            'open' => $open,
+            'recovery_rate' => $missed > 0 ? (int) round($recovered * 100 / $missed) : 0,
+            'conversion_rate' => $missed > 0 ? (int) round($converted * 100 / $missed) : 0,
+            'avg_response_minutes' => $avgResponse,
+            'responded' => $responseMinutes->count(),
+            'sla_overdue' => $slaOverdue,
+            'due_overdue' => $dueOverdue,
+            'by_status' => $byStatus,
+            'by_source' => $bySource,
+            'messages' => $messages,
+        ];
     }
 
     public function assign(int $id, ?int $userId, ?int $actorId = null): object

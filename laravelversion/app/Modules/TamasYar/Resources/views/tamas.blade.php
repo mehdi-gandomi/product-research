@@ -1,3 +1,12 @@
+<style>
+.tamas-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:14px 0}
+.tamas-cards p{margin:0;padding:12px;border:1px solid #d4dee7;border-radius:10px;background:#f7fafc;text-align:center}
+.tamas-cards strong{font-size:22px;color:#005e62}
+.tamas-call{border:1px solid #d4dee7;border-radius:10px;padding:14px;margin:12px 0;background:#fff}
+.tamas-call>p{margin:0 0 8px}
+@media(max-width:900px){.tamas-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.tamas-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
 @php $enabled = $tamas->enabled(); $canEdit = in_array($role, ['admin', 'sales']); @endphp
 <article>
   <h2>{{ __('tamasyar::tamasyar.title') }}</h2>
@@ -11,6 +20,51 @@
   </form>
   @endif
 </article>
+
+@if($enabled && ($tamasReport ?? null))
+<article>
+  <h2>{{ __('tamasyar::tamasyar.report_title') }}</h2>
+  <p><small>{{ __('tamasyar::tamasyar.report_hint') }}</small></p>
+  <form method="get">
+    <input type="hidden" name="tab" value="tamas">
+    <label>{{ __('tamasyar::tamasyar.report_period') }}
+      <select name="call_period" onchange="this.form.submit()">
+        @foreach(__('tamasyar::tamasyar.report_periods') as $period => $label)
+        <option value="{{ $period }}" @selected(($tamasPeriod ?? 'all') === $period)>{{ $label }}</option>
+        @endforeach
+      </select>
+    </label>
+  </form>
+  <div class="tamas-cards">
+    <p><strong>{{ $fa($tamasReport['missed']) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_missed') }}</small></p>
+    <p><strong>{{ $fa($tamasReport['recovered']) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_recovered') }}</small></p>
+    <p><strong>{{ $fa($tamasReport['converted']) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_converted') }}</small></p>
+    <p><strong>{{ $fa($tamasReport['open']) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_open') }}</small></p>
+    <p><strong>{{ __('tamasyar::tamasyar.report_percent', ['percent' => $fa($tamasReport['recovery_rate'])]) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_recovery_rate') }}</small></p>
+    <p><strong>{{ __('tamasyar::tamasyar.report_percent', ['percent' => $fa($tamasReport['conversion_rate'])]) }}</strong><br><small>{{ __('tamasyar::tamasyar.report_conversion_rate') }}</small></p>
+  </div>
+  <p>{{ __('tamasyar::tamasyar.report_avg_response') }}:
+    <strong>{{ $tamasReport['avg_response_minutes'] === null
+      ? __('tamasyar::tamasyar.report_no_response')
+      : __('tamasyar::tamasyar.report_avg_response_value', ['minutes' => $fa($tamasReport['avg_response_minutes']), 'count' => $fa($tamasReport['responded'])]) }}</strong>
+    <br>{{ __('tamasyar::tamasyar.report_sla_overdue') }}:
+    <strong @if($tamasReport['sla_overdue'] > 0) class="error" @endif>{{ $fa($tamasReport['sla_overdue']) }}</strong>
+    · {{ __('tamasyar::tamasyar.report_due_overdue') }}: <strong>{{ $fa($tamasReport['due_overdue']) }}</strong></p>
+  <p><small>{{ __('tamasyar::tamasyar.report_by_status') }}:
+    @foreach($tamasReport['by_status'] as $status => $total)
+      {{ __('tamasyar::tamasyar.statuses.'.$status) }} {{ $fa($total) }}@if(! $loop->last) · @endif
+    @endforeach
+    <br>{{ __('tamasyar::tamasyar.report_by_source') }}:
+    @foreach($tamasReport['by_source'] as $source => $total)
+      {{ __('tamasyar::tamasyar.sources.'.$source) }} {{ $fa($total) }}@if(! $loop->last) · @endif
+    @endforeach
+    <br>{{ __('tamasyar::tamasyar.report_messages') }}:
+    @foreach($tamasReport['messages'] as $messageStatus => $total)
+      {{ __('tamasyar::tamasyar.send_statuses.'.$messageStatus) }} {{ $fa($total) }}@if(! $loop->last) · @endif
+    @endforeach
+  </small></p>
+</article>
+@endif
 
 @if($enabled)
 @php $dueCallbacks = $tamas->dueCallbacks(); @endphp
@@ -31,19 +85,45 @@
   <form method="get">
     <input type="hidden" name="tab" value="tamas">
     <label>{{ __('tamasyar::tamasyar.filter_status') }}
-      <select name="call_status" onchange="this.form.submit()">
+      <select name="call_status">
         <option value="">{{ __('tamasyar::tamasyar.filter_all') }}</option>
+        <option value="all" @selected(($tamasStatus ?? '') === 'all')>{{ __('tamasyar::tamasyar.filter_everything') }}</option>
         @foreach(\App\Modules\TamasYar\TamasYar::STATUSES as $status)
         <option value="{{ $status }}" @selected(($tamasStatus ?? '') === $status)>{{ __('tamasyar::tamasyar.statuses.'.$status) }}</option>
         @endforeach
       </select>
     </label>
+    <label>{{ __('tamasyar::tamasyar.filter_assignee') }}
+      <select name="call_assignee">
+        <option value="">{{ __('tamasyar::tamasyar.filter_any') }}</option>
+        <option value="0" @selected((string) ($tamasAssignee ?? '') === '0')>{{ __('tamasyar::tamasyar.unassigned') }}</option>
+        @foreach($members as $memberId => $memberName)
+        <option value="{{ $memberId }}" @selected((string) ($tamasAssignee ?? '') === (string) $memberId)>{{ $memberName }}</option>
+        @endforeach
+      </select>
+    </label>
+    <label>{{ __('tamasyar::tamasyar.filter_source') }}
+      <select name="call_source">
+        <option value="">{{ __('tamasyar::tamasyar.filter_any') }}</option>
+        @foreach(\App\Modules\TamasYar\TamasYar::SOURCES as $source)
+        <option value="{{ $source }}" @selected(($tamasSource ?? '') === $source)>{{ __('tamasyar::tamasyar.sources.'.$source) }}</option>
+        @endforeach
+      </select>
+    </label>
+    <label>{{ __('tamasyar::tamasyar.filter_search') }}
+      <input name="call_q" value="{{ $tamasSearch ?? '' }}">
+    </label>
+    <label><input type="checkbox" name="call_overdue" value="1" @checked($tamasOverdue ?? false)>
+      {{ __('tamasyar::tamasyar.filter_overdue') }}</label>
+    <button>{{ __('tamasyar::tamasyar.filter_apply') }}</button>
+    <a href="?tab=tamas">{{ __('tamasyar::tamasyar.filter_reset') }}</a>
   </form>
   @forelse($tamasCalls as $call)
-  <div class="row">
+  <div class="tamas-call">
     <p><strong dir="ltr">{{ $call->caller_number }}</strong>
       @if($call->caller_name) · {{ $call->caller_name }} @endif
       @if($call->customer_id) · {{ __('tamasyar::tamasyar.customer_known') }} @endif
+      @if($call->is_sample ?? false) · <strong>{{ __('tamasyar::tamasyar.sample') }}</strong> @endif
       <br><small>
       {{ __('tamasyar::tamasyar.statuses.'.$call->status) }}
       · {{ __('tamasyar::tamasyar.sources.'.$call->source) }}
@@ -173,7 +253,7 @@
   <h2>{{ __('tamasyar::tamasyar.templates_title') }}</h2>
   <p><small>{{ __('tamasyar::tamasyar.templates_hint') }}</small></p>
   @foreach($tamasTemplates as $template)
-  <div class="row">
+  <div class="tamas-call">
     <p><strong>{{ $template->name }}</strong> · {{ __('tamasyar::tamasyar.channels.'.$template->channel) }}
       · {{ $template->active ? __('tamasyar::tamasyar.active') : __('tamasyar::tamasyar.inactive') }}
       <br><small>{{ $template->body }}</small></p>

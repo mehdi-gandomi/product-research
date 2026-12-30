@@ -97,10 +97,30 @@ class WorkspaceController extends Controller
         if ($tab === 'tamas') {
             $tamas = new TamasYar($s->shop);
             $tamasStatus = $request->query('call_status');
-            $tamasCalls = $tamas->enabled() ? $tamas->queue($tamasStatus) : collect();
+            $tamasAssignee = $request->query('call_assignee');
+            $tamasSource = $request->query('call_source');
+            $tamasSearch = $request->query('call_q');
+            $tamasOverdue = $request->boolean('call_overdue');
+            $tamasPeriod = in_array($request->query('call_period'), ['today', 'week', 'month'], true)
+                ? $request->query('call_period') : 'all';
+            $tamasCalls = $tamas->enabled() ? $tamas->queue(
+                $tamasStatus,
+                $tamasAssignee === null || $tamasAssignee === '' ? null : (int) $tamasAssignee,
+                $tamasSource, $tamasSearch, $tamasOverdue,
+            ) : collect();
             $tamasTemplates = $tamas->enabled() ? $tamas->templates() : collect();
+            $tamasReport = $tamas->enabled() ? $tamas->report(match ($tamasPeriod) {
+                'today' => now()->startOfDay(),
+                'week' => now()->subDays(7),
+                'month' => now()->subDays(30),
+                default => null,
+            }) : null;
 
-            return view('store', $viewData + compact('tamas', 'tamasCalls', 'tamasTemplates', 'tamasStatus'));
+            return view('store', $viewData + compact(
+                'tamas', 'tamasCalls', 'tamasTemplates', 'tamasStatus',
+                'tamasAssignee', 'tamasSource', 'tamasSearch', 'tamasOverdue',
+                'tamasPeriod', 'tamasReport'
+            ));
         }
         if ($tab === 'reports') {
             $daily = (new DailyReport($s->shop))->summary();
