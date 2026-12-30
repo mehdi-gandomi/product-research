@@ -1,0 +1,1 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><link rel="stylesheet" href="/font.css"><title>سفارش‌یار</title><body style="background:#eef7f5;color:#153a38;font:18px Vazir,Tahoma;text-align:center;padding-top:25vh"><h1>سفارش‌یار</h1><p>مدیریت سفارش‌ها، موجودی و پرداخت‌ها</p><a href="/admin">ورود به پنل مدیریت</a></body></html>

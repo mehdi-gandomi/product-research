@@ -1,0 +1,221 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\ChannelConnection;
+use App\Jobs\SendReply;
+use App\Models\Order;
+use App\Models\User;
+use App\Store;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+class WorkspaceController extends Controller
+{
+    private function store(): Store
+    {
+        abort_unless(auth()->user()->shop_id, 403);
+
+        return new Store(auth()->user()->shop_id);
+    }
+
+    public function index(Request $request)
+    {
+        $s = $this->store();
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,inbox,finance,team,inventory,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30']);
+        abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
+        $tab = $request->query('tab') ?? 'orders';
+        $members = $s->rows('users')->pluck('name', 'id');
+        $viewData = ['tab' => $tab, 'members' => $members, 's' => $s, 'stages' => Order::STAGES, 'channels' => ['اینستاگرام', 'تلگرام', 'بله', 'واتساپ', 'ایتا', 'روبیکا', 'سایت', 'حضوری']];
+        if ($tab !== 'orders') {
+            return view('store', $viewData);
+        }
+        $orders = Order::ledger($s->shop)->latest('id');
+        if ($q = $request->query('q')) {
+            $q = strtr($q, array_flip(array_combine(range(0, 9), preg_split('//u', '۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY))));
+
+            $orders->where(fn ($builder) => $builder->whereLike('title', "%$q%")->orWhereLike('channel_kind', "%$q%")->orWhere('id', $q)->orWhereIn('customer_id', $s->rows('customers')->select('id')->where(fn ($customers) => $customers->whereLike('mobile', "%$q%")->orWhereLike('name', "%$q%"))));
+        }
+        if ($request->filled('stage')) {
+            $orders->where('stage', $request->query('stage'));
+        }
+
+        $orders = $orders->paginate(20)->withQueryString();
+        $ids = $orders->pluck('id');
+        $customers = $s->rows('customers')->whereIn('id', $orders->pluck('customer_id'))->get()->keyBy('id');
+        $payments = $s->rows('payments')->whereIn('order_id', $ids)->get()->groupBy('order_id');
+        $lines = $s->rows('order_lines')->whereIn('order_id', $ids)->get()->groupBy('order_id');
+        $expired = $s->rows('reservations')->whereIn('order_id', $ids)->where('status', 'expired')->pluck('order_id')->flip();
+        $proposals = $s->rows('order_versions')->whereIn('order_id', $ids)->where('status', 'pending')->get()->groupBy('order_id');
+
+        return view('store', $viewData + compact('orders', 'customers', 'payments', 'proposals', 'expired', 'lines'));
+    }
+
+    public function change(Request $request, string $action)
+    {
+        $s = $this->store();
+        $role = auth()->user()->role;
+        if ($action === 'connection') {
+            $this->configureChannel($request, $s, $role);
+        } elseif ($action === 'retry') {
+            abort_unless($role === 'admin', 403);
+            $id = $request->integer('id');
+            DB::transaction(function () use ($s, $id) {
+                $row = $s->rows('outbox')->where('kind', 'social')->find($id) ?? abort(404);
+                $s->check($row->status === 'failed', 'فقط پیام ناموفق قابل ارسال دوباره است.');
+                $s->rows('outbox')->where('id', $id)->update(['status' => 'pending']);
+                SendReply::dispatch($s->shop, $id)->afterCommit();
+            });
+        } elseif ($action === 'shop') {
+            abort_unless($role === 'admin', 403);
+            $name = $request->validate(['name' => 'required|string|max:100']);
+            DB::table('shops')->where('id', $s->shop)->update($name);
+        } elseif ($action === 'attach') {
+            abort_unless(in_array($role, ['sales', 'admin']), 403);
+            $input = $request->validate(['event' => 'required|integer', 'id' => 'required|integer', 'amount' => 'required|integer|min:1', 'idempotency_key' => 'required|uuid']);
+            $event = $s->rows('inbox_events')->find($input['event']) ?? abort(404);
+            abort_unless($event->conversation_id && str_starts_with($event->attachment ?? '', 'file-'), 404);
+            $s->rows('orders')->where('conversation_id', $event->conversation_id)->find($input['id']) ?? abort(404);
+            $s->apply('payment', $input + ['receipt_hash' => $event->attachment]);
+        } elseif ($action === 'comment-rule') {
+            abort_unless($role === 'admin', 403);
+            $fields = $request->validate(['name' => 'required|string|max:60', 'keyword' => 'required|string|max:100', 'match_type' => 'required|in:exact,contains', 'media_id' => 'nullable|digits_between:1,32', 'reply_text' => 'required|string|max:900']);
+            $s->add('ig_rules', $fields + ['kind' => 'keyword']);
+        } elseif ($action === 'toggle-rule') {
+            abort_unless($role === 'admin', 403);
+            $fields = $request->validate(['id' => 'required|integer', 'active' => 'required|boolean']);
+            $s->rows('ig_rules')->where('kind', 'keyword')->where('id', $fields['id'])->update(['active' => $fields['active']]);
+        } elseif ($action === 'automation') {
+            abort_if($role === 'finance', 403);
+            $data = $request->validate(['id' => 'required|integer', 'paused' => 'required|boolean']);
+            $s->rows('conversations')->where('id', $data['id'])->update(['automation_paused' => $data['paused']]);
+        } elseif ($action === 'reply') {
+            abort_if($role === 'finance', 403);
+            $data = $request->validate(['id' => 'required|integer', 'body' => 'required|string|max:900', 'key' => 'required|uuid']);
+            $chat = $s->rows('conversations')->find($data['id']) ?? abort(404);
+            $s->check($chat->external_id && ! empty(ChannelConnection::read($s, $chat->channel_kind)['token']), 'اتصال این کانال تنظیم نشده است');
+            DB::transaction(function () use ($s, $chat, $data) {
+                if ($s->rows('outbox')->where('dedupe_key', $data['key'])->exists()) {
+                    return;
+                }
+                $current = $s->rows('conversations')->find($chat->id) ?? abort(404);
+                $owner = $current->owner_user_id;
+                $s->check(! $owner || $owner === auth()->id() || ! $s->rows('users')->where('id', $owner)->exists(), 'این گفت‌وگو مسئول دیگری دارد. ابتدا آن را به خودتان ارجاع دهید.');
+                $s->rows('conversations')->where('id', $chat->id)->update(['automation_paused' => 1, 'owner_user_id' => auth()->id(), 'unread' => 0]);
+                SendReply::enqueue($s, $chat->id, $data['body'], $data['key'], false);
+            });
+        } elseif ($action === 'team') {
+            abort_unless($role === 'admin', 403);
+            $fields = $request->validate(['email' => 'required|email|unique:users', 'name' => 'required|string|max:80', 'password' => 'required|string|min:12', 'role' => 'required|in:sales,finance,admin']);
+            $user = new User;
+            $user->forceFill($fields + ['shop_id' => $s->shop])->save();
+        } else {
+            $finance = in_array($action, ['review', 'refund']);
+            abort_unless($role === 'admin' || ($role === 'finance' && $finance) || ($role === 'sales' && ! $finance), 403);
+            $fields = $request->except('_token');
+            if ($action === 'payment' && ! $request->hasFile('proof')) {
+                $request->validate(['receipt_hash' => 'required|string|max:150|not_regex:/^file-/']);
+            }
+            if ($action === 'order') {
+                $request->validate(['external_id' => 'required|uuid']);
+            }
+            if ($action === 'refund') {
+                $request->validate(['receipt_hash' => 'required|string|max:150|not_regex:/^file-/']);
+            }
+            if ($action === 'payment' && $request->hasFile('proof')) {
+                $s->rows('orders')->find($request->integer('id')) ?? abort(404);
+                $request->validate(['proof' => 'file|mimes:png,jpg,jpeg,pdf|max:4096']);
+                $proof = $request->file('proof');
+                $fields['receipt_hash'] = 'file-'.hash_file('sha256', $proof->getRealPath());
+                abort_unless($proof->storeAs('proofs/'.$s->shop, $fields['receipt_hash'], 'local'), 500);
+            }
+            $selected = $s->apply($action, $fields);
+            if ($action === 'order') {
+                return redirect()->route('store', ['q' => $selected])->with('success', 'سفارش ثبت شد');
+            }
+            if (in_array($action, ['stage', 'payment', 'refund', 'revise', 'confirm', 'renew', 'return'])) {
+                session()->flash('selected', $selected);
+            }
+        }
+
+        return back()->with('success', 'ذخیره شد');
+    }
+
+    public function dashboard()
+    {
+        return ['orders' => Order::ledger($this->store()->shop)->latest('id')->get()];
+    }
+
+    public function photo(int $id)
+    {
+        $s = $this->store();
+        $event = $s->rows('inbox_events')->find($id) ?? abort(404);
+        abort_unless(preg_match('/^file-[a-f0-9]{64}$/D', $event->attachment ?? ''), 404);
+
+        return Storage::disk('local')->response('proofs/'.$s->shop.'/'.$event->attachment, null, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    public function receipt(int $id)
+    {
+        $s = $this->store();
+        $payment = $s->rows('payments')->find($id) ?? abort(404);
+        abort_unless(preg_match('/^file-[a-f0-9]{64}$/D', $payment->receipt_hash ?? ''), 404);
+
+        return Storage::disk('local')->download('proofs/'.$s->shop.'/'.$payment->receipt_hash, 'receipt.'.match (Storage::disk('local')->mimeType('proofs/'.$s->shop.'/'.$payment->receipt_hash)) {
+            'application/pdf' => 'pdf','image/png' => 'png',default => 'jpg'
+        });
+    }
+
+    public function label(int $id)
+    {
+        $store = $this->store();
+        $order = Order::ledger($store->shop)->findOrFail($id);
+        abort_if(in_array($order->stage, ['cancelled', 'returned']), 410);
+        $version = $store->rows('order_versions')->where('order_id', $id)->where('version', $order->current_version)->where('status', 'confirmed')->first() ?? abort(409);
+        $snapshot = json_decode($version->snapshot, true);
+        abort_unless(($snapshot['title'] ?? null) === $order->title && (int) ($snapshot['amount'] ?? -1) === $order->amount, 409);
+        $customer = $store->rows('customers')->find($order->customer_id);
+        $lines = $store->rows('order_lines')->where('order_id', $id)->get();
+        $quantity = $store->rows('reservations')->where('order_id', $id)->whereNotNull('product_id')->sum('qty');
+
+        return response()->view('store.label', compact('order', 'customer', 'quantity', 'lines'))->header('Cache-Control', 'no-store');
+    }
+
+    public function export()
+    {
+        $shop = $this->store()->shop;
+
+        return response()->streamDownload(function () use ($shop) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['شناسه', 'عنوان', 'کانال', 'مبلغ', 'ارسال', 'مانده', 'مرحله', 'فروش خالص کالا'], ',', '"', '');
+            foreach (Order::ledger($shop)->cursor() as $o) {
+                $row = [$o->id, $o->title, $o->channel_kind, $o->amount, $o->shipping_fee, $o->balance, $o->stage, in_array($o->stage, ['cancelled', 'returned']) ? 0 : $o->amount];
+                fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^\s*[=+@-]/u', $v) ? "'".$v : $v, $row), ',', '"', '');
+            }
+        }, 'orders.csv');
+    }
+
+    private function configureChannel(Request $request, Store $s, string $role): void
+    {
+        abort_unless($role === 'admin', 403);
+        $channel = $request->input('channel');
+        abort_unless(in_array($channel, ChannelConnection::CHANNELS, true), 404);
+        $meta = in_array($channel, ['instagram', 'whatsapp'], true);
+        $settings = [];
+        if (! $request->boolean('disconnect')) {
+            $settings = validator($request->only('token', 'secret', 'verify', 'endpoint', 'account'), [
+                'token' => ['required', 'string', 'max:2048', 'regex:/^[A-Za-z0-9_:.=-]+$/D'],
+                'secret' => ['required', 'string', 'min:16', 'max:255', 'regex:/^[A-Za-z0-9_-]+$/D'],
+                'verify' => $meta ? 'required|string|min:12|max:255' : 'prohibited',
+                'account' => $meta ? 'required|string|digits_between:1,32' : 'prohibited',
+                'endpoint' => $meta ? ['required', 'string', 'regex:~^https://graph\.(?:instagram|facebook)\.com/v[0-9]+\.[0-9]+/[0-9]+/messages$~D'] : ['prohibited'],
+            ])->validate();
+            if ($meta) {
+                $s->check(str_ends_with($settings['endpoint'], '/'.$settings['account'].'/messages'), 'شناسه حساب با آدرس ارسال یکسان نیست.');
+            }
+        }
+        ChannelConnection::save($s,$channel,$settings);
+    }
+}
