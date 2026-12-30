@@ -1,0 +1,61 @@
+# Sefaresh Yar — docker compose up --build
+# Landing: http://localhost:8050  Panel: http://localhost:8050/admin
+# One shared image for app/queue/scheduler; only "app" carries the build
+# section so compose does not rebuild the same image per service.
+# Secrets (channel tokens, LLM key) belong in .env next to this file or in
+# the panel's encrypted channel settings — never in git.
+x-sefareshyar: &sefareshyar
+  image: sefareshyar:latest
+  env_file:
+    - path: ./.env
+      required: false
+  environment:
+    APP_URL: http://localhost:8050
+    APP_LOCALE: ${APP_LOCALE:-fa}
+    APP_FALLBACK_LOCALE: en
+    APP_TIMEZONE: Asia/Tehran
+    TZ: Asia/Tehran
+    DB_CONNECTION: sqlite
+    # Data-only subdirectory: a volume over database/ itself would hide
+    # database/migrations from the image and new migrations would not run.
+    DB_DATABASE: /var/www/html/database/sqlite-data/database.sqlite
+    QUEUE_CONNECTION: database
+    CACHE_STORE: database
+    SESSION_DRIVER: database
+  volumes:
+    - sefareshyar-db:/var/www/html/database/sqlite-data
+    - sefareshyar-storage:/var/www/html/storage
+  restart: unless-stopped
+
+services:
+  app:
+    <<: *sefareshyar
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8050:8050"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8050/') === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  queue:
+    <<: *sefareshyar
+    command: ["php", "artisan", "queue:work", "--tries=3", "--sleep=5"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *sefareshyar
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  sefareshyar-db:
+  sefareshyar-storage:

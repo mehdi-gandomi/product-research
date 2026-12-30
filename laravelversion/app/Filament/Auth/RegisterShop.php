@@ -16,8 +16,8 @@ class RegisterShop extends Register
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('shop_name')->label('نام فروشگاه')->required()->maxLength(100),
-            $this->getNameFormComponent()->label('نام مدیر'),
+            TextInput::make('shop_name')->label(fn () => __('shop.filament.shop_name'))->required()->maxLength(100),
+            $this->getNameFormComponent()->label(fn () => __('shop.filament.manager_name')),
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent()->minLength(12),
             $this->getPasswordConfirmationFormComponent(),

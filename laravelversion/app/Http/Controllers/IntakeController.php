@@ -17,7 +17,7 @@ class IntakeController extends Controller
         if ($request->isMethod('post')) {
             $s->apply('confirm', ['id' => $order, 'version' => $version]);
 
-            return response('تأیید سفارش ثبت شد.');
+            return response(__('shop.messages.approval_registered'));
         }
 
         return view('approval', ['proposal' => json_decode($proposal->snapshot), 'order' => $current]);
@@ -51,25 +51,25 @@ class IntakeController extends Controller
         $store = new Store($request->user()->shop_id);
         $file = Spreadsheet::open($request->file('csv'));
         $header = fgetcsv($file, 0, ',', '"', '');
-        $store->check(is_array($header), 'فایل خالی است');
+        $store->check(is_array($header), __('shop.errors.empty_file'));
         $header = array_map(fn ($key) => trim(str_replace("\xEF\xBB\xBF", '', $key)), $header);
         $catalog = $request->input('type') === 'catalog';
         $expected = $catalog ? ['sku', 'name', 'price', 'stock'] : ['order_id', 'title', 'amount', 'name', 'mobile'];
-        $store->check(! array_diff($expected, $header) && count(array_unique($header)) === count($header), 'ستون‌های فایل معتبر نیستند');
+        $store->check(! array_diff($expected, $header) && count(array_unique($header)) === count($header), __('shop.errors.invalid_columns'));
         $count = DB::transaction(function () use ($file, $header, $catalog, $store) {
             $count = 0;
             while (($values = fgetcsv($file, 0, ',', '"', '')) !== false) {
                 if ($values === [null]) {
                     continue;
                 }
-                $store->check(count($values) === count($header) && ++$count <= 1000, 'ردیف نامعتبر یا بیش از هزار ردیف');
+                $store->check(count($values) === count($header) && ++$count <= 1000, __('shop.errors.invalid_row'));
                 $data = array_combine($header, array_map('trim', $values));
                 if ($catalog) {
                     $validated = validator($data, ['sku' => 'required|string|max:80', 'name' => 'required|string|max:150', 'price' => 'integer|required|min:1|max:999999999999', 'stock' => 'required|integer|min:0'])->validate();
                     $product = $store->rows('products')->where('sku', $validated['sku'])->first();
                     if ($product) {
                         $reserved = $store->rows('reservations')->where('product_id', $product->id)->where('status', 'active')->sum('qty');
-                        $store->check($validated['stock'] >= $reserved, 'موجودی از رزرو کمتر است');
+                        $store->check($validated['stock'] >= $reserved, __('shop.errors.stock_below_reserved'));
                         $store->rows('products')->where('id', $product->id)->update($validated);
                     } else {
                         $store->apply('product', $validated);
@@ -82,6 +82,6 @@ class IntakeController extends Controller
             return $count;
         });
 
-        return back()->with('success', "$count ردیف پردازش شد");
+        return back()->with('success', __('shop.messages.rows_processed', ['count' => $count]));
     }
 }

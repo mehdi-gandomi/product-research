@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="{{ app()->getLocale() }}" dir="{{ app()->getLocale() === 'fa' ? 'rtl' : 'ltr' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>سفارش شماره {{$order->id}}</title>
+<title>{{ __('shop.label.title', ['id' => $order->id]) }}</title>
 <link rel="stylesheet" href="/font.css">
 <style>
 body{font:16px/1.8 Vazir,Tahoma,sans-serif;margin:0}
@@ -13,14 +13,14 @@ button{font:inherit;padding:8px 24px;background:#005e62;color:white;border:0;bor
 @media print{button{display:none}main{padding:0;break-inside:avoid}}
 </style></head>
 <body><main>
-<strong>سفارش {{$order->id}} · نسخه {{$order->current_version}}</strong>
+<strong>{{ __('shop.label.heading', ['id' => $order->id, 'version' => $order->current_version]) }}</strong>
 <h1>{{$order->title}}</h1>
-@foreach($lines as $line)<p>{{$line->label}} · {{$line->qty}} عدد</p>@endforeach
-@if($order->discount)<p>تخفیف {{number_format($order->discount)}} تومان</p>@endif
-@if($quantity)<p>تعداد {{$quantity}}</p>@endif
+@foreach($lines as $line)<p>{{$line->label}} · {{$line->qty}} {{ __('shop.common.unit') }}</p>@endforeach
+@if($order->discount)<p>{{ __('shop.common.discount') }} {{number_format($order->discount)}} {{ __('shop.common.toman') }}</p>@endif
+@if($quantity)<p>{{ __('shop.label.qty', ['qty' => $quantity]) }}</p>@endif
 @if($customer)<p>{{$customer->name}} · <bdi>{{$customer->mobile}}</bdi></p>@endif
-@if($order->tracking_code)<p>کد رهگیری <bdi>{{$order->tracking_code}}</bdi></p>@endif
-<p>جمع با ارسال {{number_format($order->amount+$order->shipping_fee)}} تومان</p>
-<p><strong>{{$order->balance<0?'عودت':'مانده'}} {{number_format(abs($order->balance))}} تومان</strong></p>
-<button onclick="window.print()">چاپ برچسب</button>
+@if($order->tracking_code)<p>{{ __('shop.label.tracking_code') }} <bdi>{{$order->tracking_code}}</bdi></p>@endif
+<p>{{ __('shop.label.total_with_shipping', ['amount' => number_format($order->amount+$order->shipping_fee)]) }}</p>
+<p><strong>{{$order->balance<0?__('shop.common.refund'):__('shop.common.balance')}} {{number_format(abs($order->balance))}} {{ __('shop.common.toman') }}</strong></p>
+<button onclick="window.print()">{{ __('shop.label.print') }}</button>
 </main></body></html>

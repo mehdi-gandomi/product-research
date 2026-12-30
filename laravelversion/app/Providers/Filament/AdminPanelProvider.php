@@ -33,7 +33,18 @@ class AdminPanelProvider extends PanelProvider
             ->registration(RegisterShop::class)
             ->profile()
             ->font('Vazir', url: '/font.css', provider: LocalFontProvider::class)
-            ->brandName('سفارش‌یار')->navigationItems([NavigationItem::make('سفارش‌ها')->url('/workspace?tab=orders'), NavigationItem::make('ثبت سفارش')->url('/workspace?tab=new')->visible(fn () => auth()->user()?->role !== 'finance'), NavigationItem::make('صندوق پیام')->url('/workspace?tab=inbox'), NavigationItem::make('موجودی و ظرفیت')->url('/workspace?tab=inventory'), NavigationItem::make('بررسی رسید')->url('/workspace?tab=finance'), NavigationItem::make('گزارش فروش')->url('/workspace?tab=reports'), NavigationItem::make('تیم')->url('/workspace?tab=team')])
+            ->brandName(fn () => __('shop.app.name'))
+            ->databaseNotifications()
+            ->navigationItems([
+                NavigationItem::make(fn () => __('shop.tabs.orders'))->url('/workspace?tab=orders'),
+                NavigationItem::make(fn () => __('shop.tabs.board'))->url('/workspace?tab=board'),
+                NavigationItem::make(fn () => __('shop.tabs.new'))->url('/workspace?tab=new')->visible(fn () => auth()->user()?->role !== 'finance'),
+                NavigationItem::make(fn () => __('shop.tabs.inbox'))->url('/workspace?tab=inbox'),
+                NavigationItem::make(fn () => __('shop.nav.inventory_capacity'))->url('/workspace?tab=inventory'),
+                NavigationItem::make(fn () => __('shop.nav.review_receipts'))->url('/workspace?tab=finance'),
+                NavigationItem::make(fn () => __('shop.nav.sales_report'))->url('/workspace?tab=reports'),
+                NavigationItem::make(fn () => __('shop.tabs.team'))->url('/workspace?tab=team'),
+            ])
             ->colors([
                 'primary' => Color::Teal,
             ])

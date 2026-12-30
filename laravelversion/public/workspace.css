@@ -97,3 +97,26 @@ output{font-weight:700;color:var(--accent)}
 input[readonly]{background:#f0f5f6}
 .returned{color:#8e4a08}
 @media(max-width:700px){.cart-line{grid-template-columns:minmax(0,1fr) 85px}.cart-line label:first-child{grid-column:1/-1}.cart-line .remove{grid-column:2}.cart-line output{grid-row:3}}
+
+/* Status board + daily report (phase 1) */
+.board-hint{color:var(--muted)}
+.board{display:grid;grid-template-columns:repeat(6,minmax(210px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:8px}
+.board-column{background:#f7fafc;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:210px}
+.board-column h2{font-size:16px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}
+.board-card{margin:0 0 10px;padding:14px;display:grid;gap:6px}
+.board-card form{margin:6px 0 0;display:grid;gap:6px}
+.board-card form>*{width:100%}
+.board-card .next-action{display:flex;gap:6px;align-items:center;color:var(--accent);font-weight:650;font-size:14px}
+.board-card .next-action svg{width:17px;height:17px}
+.board-card.is-overdue{border-inline-start:4px solid #b3212c}
+.badge-overdue{display:inline-block;background:#fdecec;color:#b3212c;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:750}
+.badge-today{display:inline-block;background:#fff4e0;color:#9b5304;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:750}
+.board-empty{color:var(--muted);font-size:14px}
+.board-closed{color:var(--muted)}
+.daily-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.daily-cards article{margin:0;display:grid;gap:2px}
+.daily-cards b{font-size:26px;color:var(--accent)}
+.daily-actions{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.daily-actions .export{margin-inline-start:0}
+article.is-overdue{border-inline-start:4px solid #b3212c}
+@media(max-width:740px){.daily-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(6,minmax(78vw,1fr))}}

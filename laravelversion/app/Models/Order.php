@@ -7,7 +7,29 @@ use Illuminate\Support\Facades\DB;
 
 class Order extends Model
 {
-    public const STAGES = ['new' => 'جدید', 'review' => 'بررسی', 'confirmed' => 'تأیید', 'preparing' => 'آماده‌سازی', 'ready' => 'آماده', 'shipped' => 'ارسال', 'delivered' => 'تحویل', 'cancelled' => 'لغو', 'returned' => 'مرجوع شده'];
+    public const STAGES = ['new', 'review', 'confirmed', 'preparing', 'ready', 'shipped', 'delivered', 'cancelled', 'returned'];
+
+    public const OPEN_STAGES = ['new', 'review', 'confirmed', 'preparing', 'ready', 'shipped'];
+
+    public static function stageLabels(): array
+    {
+        $labels = [];
+        foreach (self::STAGES as $stage) {
+            $labels[$stage] = __('shop.stages.'.$stage);
+        }
+
+        return $labels;
+    }
+
+    public static function stageLabel(?string $stage): string
+    {
+        return $stage !== null && in_array($stage, self::STAGES, true) ? __('shop.stages.'.$stage) : (string) $stage;
+    }
+
+    public static function defaultNextAction(?string $stage): string
+    {
+        return $stage !== null ? (string) __('shop.next_actions.'.$stage) : '';
+    }
 
     public static function followUps(int $shop)
     {
@@ -21,6 +43,16 @@ class Order extends Model
                         $delivered->where('stage', 'delivered')->where('balance', '>', 0);
                     });
             })->orderByDesc('pending_count')->orderBy('due_at');
+    }
+
+    /** Open orders whose follow-up date has already passed. */
+    public static function overdue(int $shop)
+    {
+        return static::ledger($shop)
+            ->whereIn('stage', self::OPEN_STAGES)
+            ->whereNotNull('due_at')
+            ->whereDate('due_at', '<', today())
+            ->orderBy('due_at')->orderBy('id');
     }
 
     public static function ledger(int $shop)

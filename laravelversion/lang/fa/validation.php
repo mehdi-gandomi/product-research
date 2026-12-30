@@ -1,0 +1,40 @@
+<?php
+
+return [
+    'required' => 'فیلد :attribute الزامی است.',
+    'required_without' => 'فیلد :attribute وقتی :values خالی است الزامی است.',
+    'string' => 'فیلد :attribute باید متن باشد.',
+    'integer' => 'فیلد :attribute باید عدد صحیح باشد.',
+    'numeric' => 'فیلد :attribute باید عدد باشد.',
+    'email' => 'فیلد :attribute باید ایمیل معتبر باشد.',
+    'url' => 'فیلد :attribute باید پیوند معتبر باشد.',
+    'date_format' => 'فیلد :attribute با قالب :format همخوان نیست.',
+    'regex' => 'قالب فیلد :attribute معتبر نیست.',
+    'in' => 'مقدار انتخاب‌شده برای :attribute معتبر نیست.',
+    'uuid' => 'فیلد :attribute باید شناسهٔ معتبر باشد.',
+    'boolean' => 'فیلد :attribute باید درست یا نادرست باشد.',
+    'array' => 'فیلد :attribute باید فهرست باشد.',
+    'file' => 'فیلد :attribute باید فایل باشد.',
+    'mimes' => 'فایل :attribute باید از نوع :values باشد.',
+    'unique' => 'این :attribute قبلاً ثبت شده است.',
+    'confirmed' => 'تأیید :attribute همخوان نیست.',
+    'digits_between' => 'فیلد :attribute باید بین :min تا :max رقم باشد.',
+    'prohibited' => 'فیلد :attribute مجاز نیست.',
+    'min' => [
+        'numeric' => 'فیلد :attribute نباید کمتر از :min باشد.',
+        'string' => 'فیلد :attribute نباید کمتر از :min نویسه باشد.',
+        'array' => 'فیلد :attribute باید دست‌کم :min مورد داشته باشد.',
+        'file' => 'فایل :attribute نباید کمتر از :min کیلوبایت باشد.',
+    ],
+    'max' => [
+        'numeric' => 'فیلد :attribute نباید بیشتر از :max باشد.',
+        'string' => 'فیلد :attribute نباید بیشتر از :max نویسه باشد.',
+        'array' => 'فیلد :attribute نباید بیشتر از :max مورد داشته باشد.',
+        'file' => 'فایل :attribute نباید بیشتر از :max کیلوبایت باشد.',
+    ],
+    'attributes' => [
+        'title' => 'عنوان', 'amount' => 'مبلغ', 'name' => 'نام', 'mobile' => 'موبایل', 'email' => 'ایمیل',
+        'password' => 'رمز ورود', 'channel_kind' => 'کانال', 'next_action' => 'اقدام بعدی', 'due_at' => 'موعد پیگیری',
+        'stage' => 'مرحله', 'price' => 'قیمت', 'stock' => 'موجودی', 'qty' => 'تعداد', 'text' => 'متن', 'audio' => 'صدا',
+    ],
+];

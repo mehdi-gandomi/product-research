@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\ChannelConnection;
+use App\DailyReport;
 use App\Jobs\SendReply;
 use App\Models\Order;
 use App\Models\User;
@@ -23,11 +24,24 @@ class WorkspaceController extends Controller
     public function index(Request $request)
     {
         $s = $this->store();
-        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,inbox,finance,team,inventory,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30']);
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30']);
         abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
         $tab = $request->query('tab') ?? 'orders';
         $members = $s->rows('users')->pluck('name', 'id');
-        $viewData = ['tab' => $tab, 'members' => $members, 's' => $s, 'stages' => Order::STAGES, 'channels' => ['اینستاگرام', 'تلگرام', 'بله', 'واتساپ', 'ایتا', 'روبیکا', 'سایت', 'حضوری']];
+        $viewData = ['tab' => $tab, 'members' => $members, 's' => $s, 'stages' => Order::stageLabels(), 'channels' => __('shop.channel_inputs')];
+        if ($tab === 'board') {
+            $boardOrders = Order::ledger($s->shop)->whereIn('stage', Order::OPEN_STAGES)->orderBy('due_at')->orderByDesc('id')->get();
+            $boardCustomers = $s->rows('customers')->whereIn('id', $boardOrders->pluck('customer_id'))->get()->keyBy('id');
+            $closedCounts = $s->rows('orders')->whereIn('stage', ['delivered', 'cancelled', 'returned'])
+                ->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage');
+
+            return view('store', $viewData + compact('boardOrders', 'boardCustomers', 'closedCounts'));
+        }
+        if ($tab === 'reports') {
+            $daily = (new DailyReport($s->shop))->summary();
+
+            return view('store', $viewData + compact('daily'));
+        }
         if ($tab !== 'orders') {
             return view('store', $viewData);
         }
@@ -63,7 +77,7 @@ class WorkspaceController extends Controller
             $id = $request->integer('id');
             DB::transaction(function () use ($s, $id) {
                 $row = $s->rows('outbox')->where('kind', 'social')->find($id) ?? abort(404);
-                $s->check($row->status === 'failed', 'فقط پیام ناموفق قابل ارسال دوباره است.');
+                $s->check($row->status === 'failed', __('shop.errors.retry_only_failed'));
                 $s->rows('outbox')->where('id', $id)->update(['status' => 'pending']);
                 SendReply::dispatch($s->shop, $id)->afterCommit();
             });
@@ -94,14 +108,14 @@ class WorkspaceController extends Controller
             abort_if($role === 'finance', 403);
             $data = $request->validate(['id' => 'required|integer', 'body' => 'required|string|max:900', 'key' => 'required|uuid']);
             $chat = $s->rows('conversations')->find($data['id']) ?? abort(404);
-            $s->check($chat->external_id && ! empty(ChannelConnection::read($s, $chat->channel_kind)['token']), 'اتصال این کانال تنظیم نشده است');
+            $s->check($chat->external_id && ! empty(ChannelConnection::read($s, $chat->channel_kind)['token']), __('shop.errors.channel_not_configured'));
             DB::transaction(function () use ($s, $chat, $data) {
                 if ($s->rows('outbox')->where('dedupe_key', $data['key'])->exists()) {
                     return;
                 }
                 $current = $s->rows('conversations')->find($chat->id) ?? abort(404);
                 $owner = $current->owner_user_id;
-                $s->check(! $owner || $owner === auth()->id() || ! $s->rows('users')->where('id', $owner)->exists(), 'این گفت‌وگو مسئول دیگری دارد. ابتدا آن را به خودتان ارجاع دهید.');
+                $s->check(! $owner || $owner === auth()->id() || ! $s->rows('users')->where('id', $owner)->exists(), __('shop.errors.conversation_owned'));
                 $s->rows('conversations')->where('id', $chat->id)->update(['automation_paused' => 1, 'owner_user_id' => auth()->id(), 'unread' => 0]);
                 SendReply::enqueue($s, $chat->id, $data['body'], $data['key'], false);
             });
@@ -132,14 +146,14 @@ class WorkspaceController extends Controller
             }
             $selected = $s->apply($action, $fields);
             if ($action === 'order') {
-                return redirect()->route('store', ['q' => $selected])->with('success', 'سفارش ثبت شد');
+                return redirect()->route('store', ['q' => $selected])->with('success', __('shop.messages.order_registered'));
             }
             if (in_array($action, ['stage', 'payment', 'refund', 'revise', 'confirm', 'renew', 'return'])) {
                 session()->flash('selected', $selected);
             }
         }
 
-        return back()->with('success', 'ذخیره شد');
+        return back()->with('success', __('shop.messages.saved'));
     }
 
     public function dashboard()
@@ -189,12 +203,35 @@ class WorkspaceController extends Controller
         return response()->streamDownload(function () use ($shop) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['شناسه', 'عنوان', 'کانال', 'مبلغ', 'ارسال', 'مانده', 'مرحله', 'فروش خالص کالا'], ',', '"', '');
+            fputcsv($out, __('shop.export.headers'), ',', '"', '');
             foreach (Order::ledger($shop)->cursor() as $o) {
                 $row = [$o->id, $o->title, $o->channel_kind, $o->amount, $o->shipping_fee, $o->balance, $o->stage, in_array($o->stage, ['cancelled', 'returned']) ? 0 : $o->amount];
                 fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^\s*[=+@-]/u', $v) ? "'".$v : $v, $row), ',', '"', '');
             }
         }, 'orders.csv');
+    }
+
+    public function dailyCsv()
+    {
+        $rows = (new DailyReport($this->store()->shop))->exportRows();
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            foreach ($rows as $row) {
+                fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^\s*[=+@-]/u', $v) ? "'".$v : $v, $row), ',', '"', '');
+            }
+        }, 'daily-report-'.today()->toDateString().'.csv');
+    }
+
+    public function dailyExcel()
+    {
+        $rows = (new DailyReport($this->store()->shop))->exportRows();
+
+        return response(DailyReport::xlsx($rows), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="daily-report-'.today()->toDateString().'.xlsx"',
+        ]);
     }
 
     private function configureChannel(Request $request, Store $s, string $role): void
@@ -213,9 +250,9 @@ class WorkspaceController extends Controller
                 'endpoint' => $meta ? ['required', 'string', 'regex:~^https://graph\.(?:instagram|facebook)\.com/v[0-9]+\.[0-9]+/[0-9]+/messages$~D'] : ['prohibited'],
             ])->validate();
             if ($meta) {
-                $s->check(str_ends_with($settings['endpoint'], '/'.$settings['account'].'/messages'), 'شناسه حساب با آدرس ارسال یکسان نیست.');
+                $s->check(str_ends_with($settings['endpoint'], '/'.$settings['account'].'/messages'), __('shop.errors.account_mismatch'));
             }
         }
-        ChannelConnection::save($s,$channel,$settings);
+        ChannelConnection::save($s, $channel, $settings);
     }
 }

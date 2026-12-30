@@ -64,7 +64,7 @@ class SocialController extends Controller
                     $id = $chat->id;
                     $s->rows('conversations')->where('id', $id)->update($values);
                 } else {
-                    $id = $s->add('conversations', $identity + $values + ['customer_name' => (string) $sender, 'next_action' => 'پاسخ به مشتری']);
+                    $id = $s->add('conversations', $identity + $values + ['customer_name' => (string) $sender, 'next_action' => __('shop.messages.reply_customer')]);
                 }
                 $eventId = $s->add('inbox_events', ['channel' => $channel, 'external_id' => $key, 'conversation_id' => $id, 'body' => $body]);
                 if ($photo) {
@@ -91,7 +91,7 @@ class SocialController extends Controller
 
                 if (in_array($match[1], ['قیمت', '/price'])) {
                     if ($canSend) {
-                        SendReply::enqueue($s, $id, $product->name.' · '.number_format($product->price).' تومان', $replyKey);
+                        SendReply::enqueue($s, $id, __('shop.messages.price_reply', ['name' => $product->name, 'price' => number_format($product->price)]), $replyKey);
                     }
 
                     return;
@@ -99,7 +99,7 @@ class SocialController extends Controller
                 try {
                     $orderId = $s->apply('order', ['external_id' => hash('sha256', $channel.'|'.$key), 'channel_kind' => $channel, 'conversation_id' => $id, 'amount' => $product->price, 'title' => $product->name, 'product_id' => $product->id, 'qty' => 1]);
                     if ($canSend) {
-                        SendReply::enqueue($s, $id, "سفارش شماره $orderId ثبت شد و در انتظار بررسی است.", $replyKey);
+                        SendReply::enqueue($s, $id, __('shop.messages.order_waiting', ['id' => $orderId]), $replyKey);
                     }
                 } catch (ValidationException $error) {
                     $s->rows('conversations')->where('id', $id)->update(['next_action' => $error->getMessage()]);
@@ -141,7 +141,7 @@ class SocialController extends Controller
             $message = $payload['message'] ?? [];
             $photos = $message['photo'] ?? [];
             $photo = is_array($photos) ? (end($photos)['file_id'] ?? null) : null;
-            yield [$payload['update_id'] ?? null, $message['chat']['id'] ?? null, $photo ? 'تصویر دریافتی '.($message['caption'] ?? '') : ($message['text'] ?? null), null, $photo];
+            yield [$payload['update_id'] ?? null, $message['chat']['id'] ?? null, $photo ? __('shop.messages.received_photo', ['caption' => $message['caption'] ?? '']) : ($message['text'] ?? null), null, $photo];
 
             return;
         }

@@ -1,58 +1,113 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# سفارش‌یار (Sefaresh Yar)
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+مدیریت سفارش برای فروشگاه‌های چندکاناله: سفارش‌های اینستاگرام، تلگرام، بله، واتساپ، سایت و فروش حضوری در یک صف واحد، با بیعانه و مانده، رزرو موجودی و تنوع سایز/رنگ، «اقدام بعدی» و موعد پیگیری برای هر سفارش باز، برد وضعیت، پیش‌نویس سفارش از متن پیام مشتری و گزارش روزانه با خروجی CSV و اکسل.
 
-## About Laravel
+سفارش‌یار هستهٔ خانوادهٔ «یار»هاست و ماژول‌های بعدی روی همین مشتری، کاتالوگ و سفارش سوار می‌شوند:
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+| نام | نقش |
+|---|---|
+| **سفارش‌یار** Sefaresh Yar | هستهٔ مدیریت سفارش چندکاناله (همین پوشه) |
+| **استعلام‌یار** Estelam Yar | ماژول استعلام قیمت B2B از لیست اکسل ← سفارش |
+| **دایرکت‌یار** Direct Yar | ماژول فلوی دایرکت اینستاگرام برای فروش پوشاک |
+| **نوبت‌یار** Nobat Yar | ماژول رزرو نوبت خدماتی با بیعانه |
+| **فروش‌یار دادبان** Dadban Sales | بستهٔ دستیار فروش منبع‌دار روی کاتالوگ، در ریپوی دادبان |
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## امکانات فعلی
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- ثبت‌نام فروشگاه مستقل در `/admin/register`، نقش‌های فروش/مالی/مدیر و جداسازی کامل دادهٔ هر فروشگاه.
+- صف سفارش با جستجو و فیلتر مرحله، **برد وضعیت** ستونی (`/workspace?tab=board`) و انتقال مرحله از روی برد.
+- هر سفارش باز «اقدام بعدی» دارد (پیش‌فرض بر اساس مرحله، قابل ویرایش) و موعد پیگیری؛ پیگیری عقب‌افتاده هر روز ساعت ۸ با اعلان پنل یادآوری می‌شود (صف + زمان‌بندی؛ اجرای دستی: `php artisan shop:follow-ups`).
+- سفارش چندقلمی با تنوع سایز/رنگ، سقف موجودی، رزرو تراکنشی با انقضا و تمدید، تخفیف و کرایه.
+- بیعانه/مانده/عودت با رسید و بررسی مالی جدا، مرجوعی، برچسب ارسال و نسخهٔ سفارش با تأیید مشتری از لینک امضاشده.
+- **پیش‌نویس از متن پیام**: متن پیام مشتری را در فرم ثبت سفارش بچسبانید؛ عنوان، نام، موبایل، مبلغ صریح، تعداد، کانال و کالای کاتالوگ استخراج می‌شود و پیش‌نویس قابل ویرایش است. تا وقتی خودتان ثبت نکنید سفارشی ساخته نمی‌شود و مسیر ثبت دستی همیشه هست. فایل صوتی مشتری هم با STT محلی به متن تبدیل می‌شود.
+- **گزارش روزانه** در تب گزارش: سفارش‌های امروز، فروش و دریافت امروز، مانده‌های باز، پیگیری‌های عقب‌افتاده و رسیدهای در انتظار بررسی؛ خروجی CSV و اکسل (`.xlsx`) از همان تب.
+- صندوق پیام با ارجاع به اپراتور و توقف ربات، وب‌هوک امضاشده و ضدتکرار برای تلگرام/بله/اینستاگرام/واتساپ در مسیر `/hooks/{channel}/{shop}` و تنظیمات رمزگذاری‌شدهٔ هر اتصال در پنل.
+- ورود کالا با CSV و XLSX، فرم سفارش مشتری با لینک امضاشده، پشتیبان‌گیری (`php artisan shop:backup`) و واردات دیتابیس نسخهٔ Node (`php artisan shop:import`).
+- رابط فارسی راست‌چین با فونت وزیرمتن محلی؛ همهٔ رشته‌های UI در `lang/fa` و `lang/en` با کلیدهای برابرند (پیش‌فرض `fa`).
 
-## Learning Laravel
+## استک
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Laravel 13 + Filament 5 + Pest، PHP ‏8.3+، SQLite، بدون وابستگی فرانت‌اند بیلدی (CSS استاتیک در `public/`). نسخهٔ Node در پوشهٔ `app/` ریپو مرجع رفتار و منبع دادهٔ قدیمی است و مسیر توسعهٔ اصلی همین نسخهٔ Laravel است.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## اجرای ویندوز (محلی)
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+پیش‌نیازها:
 
-## Agentic Development
+- PHP ‏8.3 یا بالاتر با افزونه‌های `pdo_sqlite`، `mbstring`، `xml`، `zip`، `curl`، `bcmath` و `intl` (در `php.ini` فعال باشند).
+- Composer ‏2.
+- (اختیاری) Node فقط برای ابزارهای توسعه؛ اجرای محصول به آن نیاز ندارد.
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+در PowerShell، از پوشهٔ `laravelversion`:
 
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```powershell
+composer install
+Copy-Item .env.example .env
+php artisan key:generate
+New-Item -ItemType File database\database.sqlite -ErrorAction SilentlyContinue
+php artisan migrate
+.un-local.ps1
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+`run-local.ps1` سه فرایند را در پس‌زمینه بالا می‌آورد و نشانی پنل را چاپ می‌کند:
 
-## Contributing
+| نشانی | کاربرد |
+|---|---|
+| `http://127.0.0.1:8050/` | لندینگ محصول |
+| `http://127.0.0.1:8050/admin` | پنل مدیریت (ورود/ثبت‌نام) |
+| `http://127.0.0.1:8050/workspace` | صف سفارش، برد وضعیت، صندوق پیام، گزارش |
+| پورت ۸۰۵۰ | وب؛ صف (`queue:work`) و زمان‌بندی (`schedule:work`) پورت جدا ندارند |
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+اگر پورت ۸۰۵۰ اشغال بود اسکریپت خطا می‌دهد؛ فرایند قبلی را ببندید یا اول آن را متوقف کنید. بعد از `git pull` کافی است دوباره `.un-local.ps1` را اجرا کنید و صفحه را با Ctrl+F5 تازه کنید؛ اگر مایگریشن تازه آمده باشد اول `php artisan migrate` بزنید.
 
-## Code of Conduct
+دادهٔ نمونه (اختیاری، فقط محیط محلی): رمز مدیر نمونه را در `.env` با نام `DEMO_USER_PASSWORD` خودتان تعیین کنید، بعد:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```powershell
+php artisan db:seed
+```
 
-## Security Vulnerabilities
+فروشگاه نمونه با کالا، تنوع و سه سفارش از فایل آمادهٔ `database/seeders/data/demo-shop.json` ساخته می‌شود و اجرای دوباره‌اش چیزی را تکراری نمی‌کند.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## تست
 
-## License
+```powershell
+php artisan test
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+تست‌ها روی SQLite حافظه‌ای اجرا می‌شوند و به کلید یا حساب واقعی نیاز ندارند؛ اتصال‌های کانال و مدل با پاسخ شبیه‌سازی‌شده تست شده‌اند.
+
+## داکر
+
+```powershell
+docker compose up --build
+# حالت توسعه با bind-mount سورس:
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+- یک ایمیج مشترک (`sefareshyar:latest`، بیس `php:8.4-cli-bookworm`) برای سرویس‌های `app` و `queue` و `scheduler`؛ فقط `app` بخش build دارد.
+- داده در والیوم `sefareshyar-db` (زیرپوشهٔ دادهٔ SQLite، نه روی کل `database/` تا مایگریشن‌ها پنهان نشوند) و فایل‌ها در `sefareshyar-storage`.
+- لندینگ و پنل روی `http://localhost:8050` و healthcheck روی همان پورت است.
+- در حالت توسعه سورس bind-mount می‌شود و `vendor/` و اسِت‌های Filament والیوم جدا دارند تا چک‌اوت ویندوزی بدون vendor کانتینر را خراب نکند.
+
+## متغیرهای محیطی (فقط نام)
+
+مقادیر واقعی فقط در `.env` محلی/سرور می‌مانند و هرگز در گیت یا چت نمی‌آیند. نام‌های مهم:
+
+- برنامه: `APP_NAME`، `APP_ENV`، `APP_KEY`، `APP_DEBUG`، `APP_URL`، `APP_LOCALE`، `APP_FALLBACK_LOCALE`، `APP_TIMEZONE`
+- دیتابیس و صف: `DB_CONNECTION`، `QUEUE_CONNECTION`، `CACHE_STORE`، `SESSION_DRIVER`
+- کانال‌ها: `SOCIAL_SHOP_ID`، `TELEGRAM_WEBHOOK_SECRET`، `BALE_WEBHOOK_SECRET`، `INSTAGRAM_APP_SECRET`، `WHATSAPP_APP_SECRET`، `META_VERIFY_TOKEN`، `TELEGRAM_BOT_TOKEN`، `BALE_BOT_TOKEN`، `INSTAGRAM_ACCESS_TOKEN`، `WHATSAPP_ACCESS_TOKEN`، `INSTAGRAM_MESSAGES_URL`، `WHATSAPP_MESSAGES_URL` (اتصال هر فروشگاه از پنل هم قابل تنظیم و رمزگذاری‌شده است)
+- پیش‌نویس و صدا: `LLM_CHAT_URL`، `LLM_MODEL`، `LLM_API_KEY`، `STT_PYTHON`
+- نمونهٔ محلی: `DEMO_USER_PASSWORD`
+
+بدون مدل LLM هم استخراج سادهٔ متن فعال می‌ماند؛ مبلغ صریح متن همیشه بر پیشنهاد مدل اولویت دارد و قیمت هرگز ساخته نمی‌شود.
+
+## ساختار
+
+- `app/Store.php` — هستهٔ تراکنشی سفارش/پرداخت/رزرو؛ `app/Models/Order.php` — دفتر مانده، پیگیری‌ها و مراحل.
+- `app/DailyReport.php` — گزارش روزانه و خروجی CSV/اکسل؛ `app/Jobs/SendFollowUpReminders.php` — یادآوری پیگیری عقب‌افتاده.
+- `resources/views/start.blade.php` — لندینگ؛ `resources/views/store/` — تب‌های فضای کاری (سفارش‌ها، برد، ثبت، صندوق، کالا، رسیدها، گزارش، تیم).
+- `lang/fa` و `lang/en` — همهٔ رشته‌های UI با کلیدهای برابر؛ تست برابری کلیدها در `tests/Feature/PhaseOneTest.php`.
+- جزئیات بیشتر رفتار و انتقال داده در `PLAN.md` همین پوشه است.
+
+## تست‌نشده با حساب واقعی
+
+اتصال زندهٔ تلگرام/بله/اینستاگرام/واتساپ (نیازمند دامنهٔ HTTPS و توکن واقعی)، مدل LLM و STT روی سخت‌افزار شما و اجرای داکر روی ویندوزتان باید با حساب و کلید خودتان بررسی شود؛ در این ریپو هیچ کلیدی نیست.

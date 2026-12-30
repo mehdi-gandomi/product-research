@@ -1,0 +1,28 @@
+# Dev override: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Bind-mounts the source tree so edits apply without a rebuild. vendor/ and
+# the data/storage volumes stay named volumes so a Windows checkout without
+# vendor/ (or with a Windows-built one) cannot break the container.
+x-sefareshyar-dev: &sefareshyar-dev
+  environment:
+    APP_ENV: local
+    APP_DEBUG: "true"
+  volumes:
+    - .:/var/www/html
+    - sefareshyar-vendor:/var/www/html/vendor
+    - sefareshyar-filament-js:/var/www/html/public/js/filament
+    - sefareshyar-filament-css:/var/www/html/public/css/filament
+    - sefareshyar-db:/var/www/html/database/sqlite-data
+    - sefareshyar-storage:/var/www/html/storage
+
+services:
+  app:
+    <<: *sefareshyar-dev
+  queue:
+    <<: *sefareshyar-dev
+  scheduler:
+    <<: *sefareshyar-dev
+
+volumes:
+  sefareshyar-vendor:
+  sefareshyar-filament-js:
+  sefareshyar-filament-css:

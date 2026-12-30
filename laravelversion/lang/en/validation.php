@@ -1,0 +1,40 @@
+<?php
+
+return [
+    'required' => 'The :attribute field is required.',
+    'required_without' => 'The :attribute field is required when :values is empty.',
+    'string' => 'The :attribute field must be a string.',
+    'integer' => 'The :attribute field must be an integer.',
+    'numeric' => 'The :attribute field must be a number.',
+    'email' => 'The :attribute field must be a valid email address.',
+    'url' => 'The :attribute field must be a valid URL.',
+    'date_format' => 'The :attribute field must match the format :format.',
+    'regex' => 'The :attribute field format is invalid.',
+    'in' => 'The selected :attribute is invalid.',
+    'uuid' => 'The :attribute field must be a valid UUID.',
+    'boolean' => 'The :attribute field must be true or false.',
+    'array' => 'The :attribute field must be an array.',
+    'file' => 'The :attribute field must be a file.',
+    'mimes' => 'The :attribute field must be a file of type: :values.',
+    'unique' => 'The :attribute has already been taken.',
+    'confirmed' => 'The :attribute field confirmation does not match.',
+    'digits_between' => 'The :attribute field must be between :min and :max digits.',
+    'prohibited' => 'The :attribute field is prohibited.',
+    'min' => [
+        'numeric' => 'The :attribute field must be at least :min.',
+        'string' => 'The :attribute field must be at least :min characters.',
+        'array' => 'The :attribute field must have at least :min items.',
+        'file' => 'The :attribute field must be at least :min kilobytes.',
+    ],
+    'max' => [
+        'numeric' => 'The :attribute field must not be greater than :max.',
+        'string' => 'The :attribute field must not be greater than :max characters.',
+        'array' => 'The :attribute field must not have more than :max items.',
+        'file' => 'The :attribute field must not be greater than :max kilobytes.',
+    ],
+    'attributes' => [
+        'title' => 'title', 'amount' => 'amount', 'name' => 'name', 'mobile' => 'mobile', 'email' => 'email',
+        'password' => 'password', 'channel_kind' => 'channel', 'next_action' => 'next action', 'due_at' => 'follow-up due',
+        'stage' => 'stage', 'price' => 'price', 'stock' => 'stock', 'qty' => 'quantity', 'text' => 'text', 'audio' => 'audio',
+    ],
+];

@@ -6,7 +6,7 @@ use App\Http\Controllers\SocialController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'start');
+Route::view('/', 'start')->name('home');
 Route::redirect('/login', '/admin/login')->name('login');
 Route::middleware('auth')->controller(WorkspaceController::class)->group(function () {
     Route::get('/workspace', 'index')->name('store');
@@ -16,6 +16,8 @@ Route::middleware('auth')->controller(WorkspaceController::class)->group(functio
     Route::get('/receipts/{id}', 'receipt')->whereNumber('id');
     Route::get('/orders/{id}/label', 'label')->whereNumber('id')->name('order.label');
     Route::get('/api/export.csv', 'export');
+    Route::get('/api/reports/daily.csv', 'dailyCsv')->name('reports.daily.csv');
+    Route::get('/api/reports/daily.xlsx', 'dailyExcel')->name('reports.daily.xlsx');
 });
 
 Route::match(['get', 'post'], '/hooks/{channel}/{shop?}', SocialController::class)->whereNumber('shop')->whereIn('channel', ['instagram', 'telegram', 'bale', 'whatsapp'])->middleware('throttle:180,1');

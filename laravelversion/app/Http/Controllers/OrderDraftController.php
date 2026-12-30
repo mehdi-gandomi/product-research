@@ -20,7 +20,7 @@ class OrderDraftController extends Controller
             $file = $request->file('audio');
             $process = Process::timeout(60)->run([config('services.speech.python'), base_path('resources/transcribe.py'), storage_path('app/private/stt'), $file->getRealPath()]);
             if (! $process->successful() || ! trim($process->output())) {
-                throw ValidationException::withMessages(['audio' => 'خواندن صدا ممکن نشد. فایل صوتی واضح تا دو دقیقه انتخاب کنید یا متن را وارد کنید.']);
+                throw ValidationException::withMessages(['audio' => __('shop.errors.audio_failed')]);
             }
             $text = trim($text."\n".$process->output());
         }
@@ -44,7 +44,20 @@ class OrderDraftController extends Controller
             $name = null;
         }
 
-        return ['text' => $text, 'title' => mb_substr($title ?? explode("\n", $text)[0], 0, 150), 'mobile' => $mobile[0] ?? '', 'source_url' => $url[0] ?? '', 'amount' => $money, 'name' => mb_substr($name ?? '', 0, 120), 'model' => $suggestion !== null];
+        $qty = null;
+        if (preg_match('/(?<!\d)(\d{1,4})\s*(?:عدد|تا|دانه)/u', $normalized, $qtyMatch)
+            || preg_match('/(?:تعداد|qty)\s*[:：]?\s*(\d{1,4})/iu', $normalized, $qtyMatch)) {
+            $qty = max(1, (int) $qtyMatch[1]);
+        }
+        $channel = null;
+        foreach (['اینستاگرام' => 'instagram', 'تلگرام' => 'telegram', 'واتساپ' => 'whatsapp', 'بله' => 'bale', 'ایتا' => 'eitaa', 'روبیکا' => 'rubika'] as $label => $kind) {
+            if (str_contains($normalized, $label)) {
+                $channel = $kind;
+                break;
+            }
+        }
+
+        return ['text' => $text, 'title' => mb_substr($title ?? explode("\n", $text)[0], 0, 150), 'mobile' => $mobile[0] ?? '', 'source_url' => $url[0] ?? '', 'amount' => $money, 'name' => mb_substr($name ?? '', 0, 120), 'qty' => $qty, 'channel_kind' => $channel, 'product_id' => $catalog?->id, 'model' => $suggestion !== null];
     }
 
     private function labelled(string $text, string $labels): ?string

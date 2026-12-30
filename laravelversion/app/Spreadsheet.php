@@ -11,7 +11,7 @@ final class Spreadsheet
 {
     private static function invalid(): never
     {
-        throw ValidationException::withMessages(['csv' => 'فایل معتبر نیست. صفحه اول اکسل باید حداکثر ۱۰۰۰ ردیف داده، ۶۴ ستون و مقادیر بدون فرمول داشته باشد.']);
+        throw ValidationException::withMessages(['csv' => __('shop.errors.spreadsheet_invalid')]);
     }
 
     private static function xml(ZipArchive $archive, string $name): SimpleXMLElement

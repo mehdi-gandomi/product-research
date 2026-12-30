@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\SendFollowUpReminders;
 use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -11,6 +12,13 @@ use Illuminate\Support\Facades\Schema;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Schedule::job(new SendFollowUpReminders)->dailyAt('08:00');
+
+Artisan::command('shop:follow-ups', function () {
+    $sent = (new SendFollowUpReminders)->handle();
+    $this->info("Follow-up reminders sent: $sent");
+})->purpose('Send panel reminders for overdue order follow-ups');
 
 Schedule::call(function () {
     DB::table('reservations')->where('status', 'active')->whereRaw('datetime(expires_at)<=CURRENT_TIMESTAMP')->update(['status' => 'expired']);
