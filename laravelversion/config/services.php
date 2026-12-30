@@ -3,6 +3,18 @@
 return [
     'speech' => ['python' => env('STT_PYTHON', storage_path('app/private/asr-env/Scripts/python.exe'))],
     'draft' => ['url' => env('LLM_CHAT_URL', 'http://127.0.0.1:11434/v1/chat/completions'), 'model' => env('LLM_MODEL', 'qwen2.5:0.5b'), 'key' => env('LLM_API_KEY')],
+    // Nobat Yar deposit gateway / card-to-card / SMS. The panel setting
+    // (encrypted) wins; these env names are only a self-hosted fallback.
+    'nobatyar' => [
+        'gateway_url' => env('NOBATYAR_GATEWAY_URL'),
+        'gateway_verify_url' => env('NOBATYAR_GATEWAY_VERIFY_URL'),
+        'gateway_key' => env('NOBATYAR_GATEWAY_KEY'),
+        'card_number' => env('NOBATYAR_CARD_NUMBER'),
+        'card_holder' => env('NOBATYAR_CARD_HOLDER'),
+        'sms_url' => env('NOBATYAR_SMS_URL'),
+        'sms_key' => env('NOBATYAR_SMS_KEY'),
+        'sms_sender' => env('NOBATYAR_SMS_SENDER'),
+    ],
     'social' => [
         'shop' => (int) env('SOCIAL_SHOP_ID', 1),
         'telegram' => env('TELEGRAM_WEBHOOK_SECRET'),

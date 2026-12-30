@@ -7,6 +7,7 @@ use App\DirectYar;
 use App\EstelamYar;
 use App\Jobs\ReceivePhoto;
 use App\Jobs\SendReply;
+use App\NobatYar;
 use App\PersianText;
 use App\Store;
 use Illuminate\Http\Request;
@@ -114,6 +115,21 @@ class SocialController extends Controller
                             if ($result['reply'] !== null) {
                                 SendReply::enqueue($s, $id, mb_substr($result['reply'], 0, 950), hash('sha256', $channel.'|'.$key), true, null, $result['options']);
                             }
+
+                            return;
+                        }
+                    }
+                }
+                // Nobat Yar sits beside the old commands: while the module
+                // is off nothing here runs; «نوبت» and its numbered flow are
+                // answered, everything else falls through untouched.
+                if (in_array($channel, ['telegram', 'bale'], true)
+                    && ! ($chat->automation_paused ?? false) && $canSend) {
+                    $nobat = new NobatYar($s);
+                    if ($nobat->enabled()) {
+                        $reply = $nobat->handleChat($id, $body);
+                        if ($reply !== null) {
+                            SendReply::enqueue($s, $id, mb_substr($reply, 0, 950), hash('sha256', $channel.'|'.$key));
 
                             return;
                         }

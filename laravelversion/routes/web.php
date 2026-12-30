@@ -3,6 +3,7 @@
 use App\Http\Controllers\DirectController;
 use App\Http\Controllers\EstelamController;
 use App\Http\Controllers\IntakeController;
+use App\Http\Controllers\NobatController;
 use App\Http\Controllers\OrderDraftController;
 use App\Http\Controllers\SocialController;
 use App\Http\Controllers\WorkspaceController;
@@ -33,6 +34,22 @@ Route::middleware('auth')->group(function () {
         Route::post('/workspace/direct/rules/{id}/toggle', 'toggleRule')->whereNumber('id')->name('direct.rules.toggle');
         Route::post('/workspace/direct/simulate', 'simulate')->name('direct.simulate');
     });
+    // Nobat Yar panel actions (before the generic /workspace/{action}).
+    Route::controller(NobatController::class)->group(function () {
+        Route::post('/workspace/nobat/toggle', 'toggle')->name('nobat.toggle');
+        Route::post('/workspace/nobat/policy', 'policy')->name('nobat.policy');
+        Route::post('/workspace/nobat/payment', 'payment')->name('nobat.payment');
+        Route::post('/workspace/nobat/services', 'storeService')->name('nobat.services.store');
+        Route::post('/workspace/nobat/services/{id}/toggle', 'toggleService')->whereNumber('id')->name('nobat.services.toggle');
+        Route::post('/workspace/nobat/providers', 'storeProvider')->name('nobat.providers.store');
+        Route::post('/workspace/nobat/providers/{id}/toggle', 'toggleProvider')->whereNumber('id')->name('nobat.providers.toggle');
+        Route::post('/workspace/nobat/providers/{id}/services', 'providerServices')->whereNumber('id')->name('nobat.providers.services');
+        Route::post('/workspace/nobat/shifts', 'storeShift')->name('nobat.shifts.store');
+        Route::post('/workspace/nobat/shifts/{id}/delete', 'deleteShift')->whereNumber('id')->name('nobat.shifts.delete');
+        Route::post('/workspace/nobat/bookings', 'storeBooking')->name('nobat.bookings.store');
+        Route::post('/workspace/nobat/bookings/{id}/action', 'bookingAction')->whereNumber('id')->name('nobat.bookings.action');
+        Route::get('/workspace/nobat/bookings/{id}/receipt', 'receiptFile')->whereNumber('id')->name('nobat.bookings.receipt');
+    });
     Route::controller(WorkspaceController::class)->group(function () {
         Route::get('/workspace', 'index')->name('store');
         Route::post('/workspace/{action}', 'change')->name('change');
@@ -61,5 +78,20 @@ Route::middleware(['signed', 'throttle:15,1'])->group(function () {
         Route::post('/inquiry/{shop}/order', 'webOrder')->whereNumber('shop')->name('inquiry.order');
     });
 });
+
+// Nobat Yar public booking: signed business link, no invite gate. The
+// gateway callback stays unsigned (the gateway appends its parameters)
+// and only confirms after server-side verification.
+Route::middleware(['signed', 'throttle:30,1'])->controller(NobatController::class)->group(function () {
+    Route::get('/book/{shop}', 'form')->whereNumber('shop')->name('booking.form');
+    Route::post('/book/{shop}/slots', 'slots')->whereNumber('shop')->name('booking.slots');
+    Route::post('/book/{shop}', 'store')->whereNumber('shop')->name('booking.store');
+    Route::get('/book/{shop}/{booking}', 'status')->whereNumber(['shop', 'booking'])->name('booking.status');
+    Route::post('/book/{shop}/{booking}/pay', 'pay')->whereNumber(['shop', 'booking'])->name('booking.pay');
+    Route::post('/book/{shop}/{booking}/receipt', 'receipt')->whereNumber(['shop', 'booking'])->name('booking.receipt');
+    Route::post('/book/{shop}/{booking}/cancel', 'cancel')->whereNumber(['shop', 'booking'])->name('booking.cancel');
+});
+Route::match(['get', 'post'], '/book/{shop}/{booking}/callback', [NobatController::class, 'callback'])
+    ->whereNumber(['shop', 'booking'])->middleware('throttle:30,1')->name('booking.callback');
 
 Route::post('/api/orders/analyze', OrderDraftController::class)->middleware(['auth', 'throttle:10,1']);

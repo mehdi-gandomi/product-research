@@ -7,6 +7,8 @@ main,nav{width:min(94%,1380px);margin:auto}
 nav,.menu,a,button,.row,form,.status{display:flex;align-items:center;gap:9px}
 nav,.row{justify-content:space-between}
 nav{min-height:72px}
+.menu{overflow-x:auto;scrollbar-width:thin;min-width:0}
+nav>*{min-width:0}
 a{text-decoration:none;color:var(--accent);font-weight:600;min-height:42px}
 svg{width:21px;height:21px;flex:none}
 .brand{font-size:26px;letter-spacing:-1px;font-weight:950}

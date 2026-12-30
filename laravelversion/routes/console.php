@@ -1,5 +1,7 @@
 <?php
 
+use App\Jobs\ExpireUnpaidBookings;
+use App\Jobs\SendBookingReminders;
 use App\Jobs\SendFollowUpReminders;
 use App\Models\User;
 use Illuminate\Foundation\Inspiring;
@@ -14,6 +16,18 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::job(new SendFollowUpReminders)->dailyAt('08:00');
+Schedule::job(new ExpireUnpaidBookings)->everyMinute();
+Schedule::job(new SendBookingReminders)->hourly();
+
+Artisan::command('nobatyar:expire', function () {
+    $released = (new ExpireUnpaidBookings)->handle();
+    $this->info("Unpaid bookings released: $released");
+})->purpose('Release Nobat Yar slots whose deposit deadline passed');
+
+Artisan::command('nobatyar:reminders', function () {
+    $sent = (new SendBookingReminders)->handle();
+    $this->info("Booking reminders sent: $sent");
+})->purpose('Send Nobat Yar appointment reminders (once per booking per day)');
 
 Artisan::command('shop:follow-ups', function () {
     $sent = (new SendFollowUpReminders)->handle();

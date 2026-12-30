@@ -9,10 +9,12 @@ use App\EstelamYar;
 use App\Jobs\SendReply;
 use App\Models\Order;
 use App\Models\User;
+use App\NobatYar;
 use App\Store;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 class WorkspaceController extends Controller
 {
@@ -26,7 +28,7 @@ class WorkspaceController extends Controller
     public function index(Request $request)
     {
         $s = $this->store();
-        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,direct,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
+        $request->validate(['q' => 'nullable|string|max:150', 'tab' => 'nullable|string|in:orders,board,inbox,finance,team,inventory,estelam,direct,nobat,reports,new', 'chat' => 'nullable|integer', 'stage' => 'nullable|string|max:30', 'item' => 'nullable|integer']);
         abort_if($request->query('tab') === 'new' && auth()->user()->role === 'finance', 403);
         $tab = $request->query('tab') ?? 'orders';
         $members = $s->rows('users')->pluck('name', 'id');
@@ -72,6 +74,23 @@ class WorkspaceController extends Controller
 
             return view('store', $viewData + compact(
                 'direct', 'directRules', 'directProducts', 'directStats', 'directSessions', 'simulator'
+            ));
+        }
+        if ($tab === 'nobat') {
+            $nobat = new NobatYar($s);
+            $nobat->expireUnpaid();
+            $bookingServices = $s->rows('booking_services')->orderBy('name')->get();
+            $bookingProviders = $s->rows('booking_providers')->orderBy('name')->get();
+            $bookingShifts = $s->rows('booking_shifts')->orderBy('provider_id')->orderBy('weekday')->orderBy('starts_at')->get();
+            $providerServices = $s->rows('booking_provider_services')->get()->groupBy('provider_id');
+            $bookings = $s->rows('bookings')->orderBy('starts_at')->orderByDesc('id')->limit(100)->get();
+            $nobatReport = $nobat->report();
+            $nobatPayment = $nobat->paymentSettings();
+            $bookingLink = URL::temporarySignedRoute('booking.form', now()->addDays(30), ['shop' => $s->shop]);
+
+            return view('store', $viewData + compact(
+                'nobat', 'bookingServices', 'bookingProviders', 'bookingShifts',
+                'providerServices', 'bookings', 'nobatReport', 'nobatPayment', 'bookingLink'
             ));
         }
         if ($tab === 'reports') {
