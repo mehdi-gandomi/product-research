@@ -2,10 +2,12 @@
 
 namespace App\Modules\TamasYar\Providers;
 
+use App\Modules\TamasYar\Console\AutoSendCommand;
 use App\Modules\TamasYar\Contracts\CustomerDirectory;
 use App\Modules\TamasYar\Contracts\Messenger;
 use App\Modules\TamasYar\Contracts\OrderGateway;
 use App\Modules\TamasYar\Contracts\TeamDirectory;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -39,5 +41,11 @@ class TamasYarServiceProvider extends ServiceProvider
         $this->loadViewsFrom(__DIR__.'/../Resources/views', 'tamasyar');
         $this->loadRoutesFrom(__DIR__.'/../Routes/web.php');
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+        if ($this->app->runningInConsole()) {
+            $this->commands([AutoSendCommand::class]);
+            // Auto-send sweep; shops with the module/auto-send off are
+            // skipped inside the command, and mock is the default.
+            Schedule::command('tamasyar:auto-send')->everyFifteenMinutes();
+        }
     }
 }

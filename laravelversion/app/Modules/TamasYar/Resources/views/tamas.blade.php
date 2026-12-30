@@ -13,6 +13,18 @@
 </article>
 
 @if($enabled)
+@php $dueCallbacks = $tamas->dueCallbacks(); @endphp
+@if($dueCallbacks->isNotEmpty())
+<article>
+  <h2>{{ __('tamasyar::tamasyar.callback_due_title') }}</h2>
+  <p><small>{{ __('tamasyar::tamasyar.callback_due_hint') }}</small></p>
+  @foreach($dueCallbacks as $callbackCall)
+  <p><strong dir="ltr">{{ $callbackCall->caller_number }}</strong>
+    @if($callbackCall->caller_name) · {{ $callbackCall->caller_name }} @endif
+    · {{ __('tamasyar::tamasyar.callback_at') }}: <span dir="ltr">{{ substr((string) $callbackCall->callback_at, 0, 16) }}</span></p>
+  @endforeach
+</article>
+@endif
 <article>
   <h2>{{ __('tamasyar::tamasyar.queue_title') }}</h2>
   <p><small>{{ __('tamasyar::tamasyar.queue_hint') }}</small></p>
@@ -44,6 +56,9 @@
       @if($call->sla_breached) · <strong class="error">{{ __('tamasyar::tamasyar.sla_breached') }}</strong> @endif
       <br>{{ __('shop.common.next_action') }}: {{ $call->next_action }}
       · {{ __('tamasyar::tamasyar.assignee') }}: {{ $members[$call->assignee_user_id] ?? __('tamasyar::tamasyar.unassigned') }}
+      @if($call->replied_at) · <strong>{{ __('tamasyar::tamasyar.replied') }}</strong> @endif
+      @if($call->callback_at) <br>{{ __('tamasyar::tamasyar.callback_at') }}: <span dir="ltr">{{ substr((string) $call->callback_at, 0, 16) }}</span> @endif
+      @if($call->order_id) <br><a href="/workspace?tab=orders">{{ __('tamasyar::tamasyar.converted_order', ['order' => $fa($call->order_id)]) }}</a> @endif
       @if($call->note) <br>{{ $call->note }} @endif
       </small></p>
     @if($canEdit)
@@ -75,6 +90,45 @@
         <input name="body" placeholder="{{ __('tamasyar::tamasyar.body') }}">
         <button>{{ __('tamasyar::tamasyar.attempt_submit') }}</button>
       </form>
+      <form method="post" action="{{ route('tamas.calls.send', $call->id) }}">@csrf
+        <select name="template_id" aria-label="{{ __('tamasyar::tamasyar.send_template') }}">
+          <option value="">{{ __('tamasyar::tamasyar.send_template') }}</option>
+          @foreach($tamasTemplates->where('active', 1) as $template)
+          <option value="{{ $template->id }}">{{ $template->name }} · {{ __('tamasyar::tamasyar.channels.'.$template->channel) }}</option>
+          @endforeach
+        </select>
+        <button>{{ __('tamasyar::tamasyar.send_message') }}</button>
+      </form>
+      @if(! $call->replied_at)
+      <form method="post" action="{{ route('tamas.calls.reply', $call->id) }}">@csrf
+        <button>{{ __('tamasyar::tamasyar.mark_replied') }}</button>
+      </form>
+      @endif
+      <form method="post" action="{{ route('tamas.calls.callback', $call->id) }}">@csrf
+        <input name="callback_at" type="datetime-local" aria-label="{{ __('tamasyar::tamasyar.callback_at') }}"
+          value="{{ $call->callback_at ? str_replace(' ', 'T', substr((string) $call->callback_at, 0, 16)) : '' }}">
+        <button>{{ __('tamasyar::tamasyar.callback_save') }}</button>
+      </form>
+      @if(! $call->order_id)
+      <form method="post" action="{{ route('tamas.calls.convert', $call->id) }}">@csrf
+        <input name="title" placeholder="{{ __('tamasyar::tamasyar.order_title_input') }}">
+        <input name="amount" type="number" min="1" required placeholder="{{ __('tamasyar::tamasyar.order_amount') }}">
+        <input name="qty" type="number" min="1" value="1" aria-label="{{ __('tamasyar::tamasyar.order_qty') }}">
+        <button>{{ __('tamasyar::tamasyar.convert_submit') }}</button>
+      </form>
+      @endif
+      @php $callMessages = $tamas->messages($call->id); @endphp
+      @if($callMessages->isNotEmpty())
+      <p><small>{{ __('tamasyar::tamasyar.message_log_title') }}:
+        @foreach($callMessages as $message)
+        <br><span dir="ltr">{{ substr((string) $message->created_at, 0, 16) }}</span>
+        · {{ __('tamasyar::tamasyar.channels.'.$message->channel) }}
+        · {{ __('tamasyar::tamasyar.send_statuses.'.$message->status) }}
+        @if($message->detail && $message->status === 'skipped') · {{ __('tamasyar::tamasyar.skip_reasons.'.$message->detail) }} @endif
+        @if($message->body) <br>{{ $message->body }} @endif
+        @endforeach
+      </small></p>
+      @endif
     </div>
     @endif
   </div>
@@ -127,6 +181,16 @@
       <input type="hidden" name="active" value="{{ $template->active ? 0 : 1 }}">
       <button>{{ $template->active ? __('tamasyar::tamasyar.deactivate') : __('tamasyar::tamasyar.activate') }}</button>
     </form>
+    <form method="post" action="{{ route('tamas.templates.update', $template->id) }}">@csrf
+      <input name="name" required value="{{ $template->name }}" aria-label="{{ __('tamasyar::tamasyar.template_name') }}">
+      <select name="channel" aria-label="{{ __('tamasyar::tamasyar.template_channel') }}">
+        @foreach(\App\Modules\TamasYar\TamasYar::TEMPLATE_CHANNELS as $channel)
+        <option value="{{ $channel }}" @selected($template->channel === $channel)>{{ __('tamasyar::tamasyar.channels.'.$channel) }}</option>
+        @endforeach
+      </select>
+      <textarea name="body" required rows="2" aria-label="{{ __('tamasyar::tamasyar.template_body') }}">{{ $template->body }}</textarea>
+      <button>{{ __('tamasyar::tamasyar.edit_template') }}</button>
+    </form>
   </div>
   @endforeach
   <form method="post" action="{{ route('tamas.templates.store') }}">@csrf
@@ -139,6 +203,52 @@
     <textarea name="body" required rows="2" placeholder="{{ __('tamasyar::tamasyar.template_body') }}"></textarea>
     <button>{{ __('tamasyar::tamasyar.add_template') }}</button>
   </form>
+</article>
+@endif
+
+@if($canEdit)
+<article>
+  <h2>{{ __('tamasyar::tamasyar.messaging_title') }}</h2>
+  <p><small>{{ __('tamasyar::tamasyar.messaging_hint') }}</small></p>
+  <p><small>{{ __('tamasyar::tamasyar.auto_rules_hint') }}</small></p>
+  @foreach(\App\Modules\TamasYar\TamasYar::TEMPLATE_CHANNELS as $channel)
+  <p>{{ __('tamasyar::tamasyar.channels.'.$channel) }}:
+    <strong>{{ $tamas->channelConfigured($channel) ? __('tamasyar::tamasyar.configured') : __('tamasyar::tamasyar.mock_mode') }}</strong></p>
+  @endforeach
+  <form method="post" action="{{ route('tamas.auto_send') }}">@csrf
+    <button>{{ __('tamasyar::tamasyar.auto_send_now') }}</button>
+  </form>
+  @if($role === 'admin')
+  <form method="post" action="{{ route('tamas.messaging') }}">@csrf
+    <label>{{ __('tamasyar::tamasyar.business_name') }}
+      <input name="business_name" value="{{ $tamas->businessName() }}"></label>
+    <label>{{ __('tamasyar::tamasyar.shop_link') }}
+      <input name="link" dir="ltr" value="{{ $tamas->shopLink() }}"></label>
+    <label><input type="checkbox" name="auto_send" value="1" @checked($tamas->autoSendEnabled())>
+      {{ __('tamasyar::tamasyar.auto_send') }}</label>
+    <label>{{ __('tamasyar::tamasyar.auto_channel') }}
+      <select name="auto_channel">
+        @foreach(\App\Modules\TamasYar\TamasYar::TEMPLATE_CHANNELS as $channel)
+        <option value="{{ $channel }}" @selected($tamas->autoChannel() === $channel)>{{ __('tamasyar::tamasyar.channels.'.$channel) }}</option>
+        @endforeach
+      </select></label>
+    <label>{{ __('tamasyar::tamasyar.daily_cap') }}
+      <input name="daily_cap" type="number" min="1" max="20" required value="{{ $tamas->dailyCap() }}"></label>
+    @foreach(\App\Modules\TamasYar\TamasYar::TEMPLATE_CHANNELS as $channel)
+    <fieldset><legend>{{ __('tamasyar::tamasyar.channels.'.$channel) }}</legend>
+      <label>{{ __('tamasyar::tamasyar.channel_url') }}
+        <input name="{{ $channel }}_url" dir="ltr"></label>
+      <label>{{ __('tamasyar::tamasyar.channel_key') }}
+        <input name="{{ $channel }}_key" type="password" autocomplete="new-password"
+          placeholder="{{ $tamas->channelConfigured($channel) ? __('tamasyar::tamasyar.key_set') : __('tamasyar::tamasyar.secret_placeholder') }}"></label>
+      <label>{{ __('tamasyar::tamasyar.channel_sender') }}
+        <input name="{{ $channel }}_sender" dir="ltr"></label>
+    </fieldset>
+    @endforeach
+    <label><input type="checkbox" name="clear_keys" value="1"> {{ __('tamasyar::tamasyar.clear_keys') }}</label>
+    <button>{{ __('tamasyar::tamasyar.save') }}</button>
+  </form>
+  @endif
 </article>
 @endif
 

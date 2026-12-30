@@ -12,8 +12,10 @@ app/Modules/TamasYar/
   Contracts/                    قراردادهای هاست (تنها پل به بیرون)
     CustomerDirectory.php       جستجوی مشتری با موبایل + سابقهٔ سفارش
     TeamDirectory.php           وجود فروشگاه + اعتبارسنجی مسئول
-    OrderGateway.php            ساخت سفارش از تماس (فاز ۲)
-    Messenger.php               ارسال پیام پیگیری (فاز ۲)
+    OrderGateway.php            ساخت سفارش از تماس بازیابی‌شده
+    Messenger.php               ارسال پیام پیگیری (پیش‌فرض mock داخل ماژول)
+  Messengers/                   MockMessenger (پیش‌فرض) + HttpMessenger (با کلید پنل/.env)
+  Console/AutoSendCommand.php   جاروب ارسال خودکار (tamasyar:auto-send)
   Config/tamasyar.php           تنظیمات + بایند قراردادها + آیدی/مسیر پنل
   Database/Migrations/          مایگریشن‌های خود ماژول
   Http/Controllers/             کنترلر پنل و وب‌هوک
@@ -29,7 +31,7 @@ app/HostAdapters/               آداپتورهای سمت هاست — با ه
 
 قواعد:
 
-1. **جدول‌های خود ماژول با پیشوند** (`tamasyar_calls`، `tamasyar_follow_ups`، `tamasyar_templates`، `tamasyar_settings`) و **ارجاع نرم** به هاست: فقط شناسهٔ مشتری/مسئول/سفارش نگه داشته می‌شود، هیچ foreign key به جدول هاست نیست. تنظیمات و تاگل ماژول هم در جدول خود ماژول است، نه `settings` هاست.
+1. **جدول‌های خود ماژول با پیشوند** (`tamasyar_calls`، `tamasyar_follow_ups`، `tamasyar_templates`، `tamasyar_settings`، `tamasyar_messages` لاگ هر ارسال) و **ارجاع نرم** به هاست: فقط شناسهٔ مشتری/مسئول/سفارش نگه داشته می‌شود، هیچ foreign key به جدول هاست نیست. تنظیمات و تاگل ماژول هم در جدول خود ماژول است، نه `settings` هاست.
 2. **وابستگی به هاست فقط از قراردادها.** ماژول مستقیم `Store`، مدل سفارش یا جدول مشتری را صدا نمی‌زند؛ پیاده‌سازی قرارداد در `app/HostAdapters/` سمت هاست است و در `Config/tamasyar.php` بایند می‌شود. بدون بایند، ماژول با رفتار تنزل‌یافتهٔ امن کار می‌کند (تماس‌گیرنده ناشناس فرض می‌شود).
 3. **پنل فیلامنت خودش را دارد** (`/tamasyar`) و هم‌زمان به‌صورت پلاگین روی هر پنل دیگری نصب می‌شود. داخل سفارش‌یار، همان صف در تب «تماس‌یار» فضای کاری هم هست؛ ویوی تب فقط `@include('tamasyar::tamas')` است.
 4. **نقاط اتصال به هاست کم و مشخص‌اند:** دو خط در `bootstrap/providers.php`، یک تب در `WorkspaceController` + آیکون ناوبری + برچسب تب در `lang/*/shop.php`، نام متغیر محیطی در `.env.example` و آداپتورهای `app/HostAdapters/`. بقیهٔ کد داخل پوشهٔ ماژول است.
@@ -40,7 +42,7 @@ app/HostAdapters/               آداپتورهای سمت هاست — با ه
 2. در `bootstrap/providers.php` پروژهٔ مقصد ثبت کنید:
    `TamasYarServiceProvider::class` و برای پنل مستقل `TamasYarPanelProvider::class`.
 3. برای هر قرارداد در `Config/tamasyar.php` آداپتور پروژهٔ مقصد را بنویسید و بایند کنید (یا `null` بگذارید). آداپتورهای فعلی سفارش‌یار در `app/HostAdapters/` نمونهٔ آماده‌اند.
-4. متغیر محیطی: `TAMASYAR_WEBHOOK_SECRET` (فقط نام؛ مقدار واقعی فقط در `.env` سرور). رمز پنل رمزگذاری‌شده بر آن اولویت دارد.
+4. متغیرهای محیطی: `TAMASYAR_WEBHOOK_SECRET` و کانال‌ها (`TAMASYAR_SMS_URL/KEY/SENDER` و مشابه) — فقط نام؛ مقدار واقعی فقط در `.env` سرور و تنظیم پنل رمزگذاری‌شده بر آن‌ها اولویت دارد. بدون کلید کانال، ارسال mock می‌ماند.
 5. `php artisan migrate` — مایگریشن‌های ماژول از مسیر خودش لود می‌شوند و ترتیبشان نسبت به مایگریشن‌های هاست مهم نیست، چون به جدول هاست وابسته نیستند.
 6. پیش‌نیازها: Laravel با Filament، فونت وزیرمتن برای پنل (مسیر `/font.css` در پنل‌پرووایدر قابل تغییر است)، کاربر لاگین‌شده با `shop_id` و `role` (در پروژهٔ تک‌کسب‌وکاره می‌شود `shop_id` را ثابت ۱ گرفت و قرارداد تیم را ساده کرد).
 

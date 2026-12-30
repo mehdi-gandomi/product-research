@@ -7,8 +7,8 @@ use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
 
 /**
- * The module's Filament queue page (phase 1: read-only list; the full
- * panel actions land in phase 3). Works in the standalone tamasyar
+ * The module's Filament queue page (read-only list plus callback reminders;
+ * the full panel actions land in phase 3). Works in the standalone tamasyar
  * panel and in any host panel that registers TamasYarPlugin.
  */
 class MissedCallQueue extends Page
@@ -39,6 +39,7 @@ class MissedCallQueue extends Page
         return [
             'enabled' => $module->enabled(),
             'calls' => $module->enabled() ? $module->queue() : collect(),
+            'dueCallbacks' => $module->enabled() ? $module->dueCallbacks() : collect(),
         ];
     }
 }

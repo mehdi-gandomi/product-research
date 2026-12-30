@@ -19,6 +19,13 @@ Route::middleware('auth')->controller(TamasController::class)->group(function ()
     Route::post('/workspace/tamas/calls/{id}/attempt', 'attempt')->whereNumber('id')->name('tamas.calls.attempt');
     Route::post('/workspace/tamas/templates', 'storeTemplate')->name('tamas.templates.store');
     Route::post('/workspace/tamas/templates/{id}/toggle', 'toggleTemplate')->whereNumber('id')->name('tamas.templates.toggle');
+    Route::post('/workspace/tamas/templates/{id}', 'updateTemplate')->whereNumber('id')->name('tamas.templates.update');
+    Route::post('/workspace/tamas/messaging', 'messaging')->name('tamas.messaging');
+    Route::post('/workspace/tamas/auto-send', 'autoSend')->name('tamas.auto_send');
+    Route::post('/workspace/tamas/calls/{id}/send', 'send')->whereNumber('id')->name('tamas.calls.send');
+    Route::post('/workspace/tamas/calls/{id}/reply', 'reply')->whereNumber('id')->name('tamas.calls.reply');
+    Route::post('/workspace/tamas/calls/{id}/callback', 'callback')->whereNumber('id')->name('tamas.calls.callback');
+    Route::post('/workspace/tamas/calls/{id}/convert', 'convert')->whereNumber('id')->name('tamas.calls.convert');
 });
 
 Route::post('/hooks/calls/{shop}', [TamasController::class, 'webhook'])

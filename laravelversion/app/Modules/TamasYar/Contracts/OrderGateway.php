@@ -3,8 +3,9 @@
 namespace App\Modules\TamasYar\Contracts;
 
 /**
- * Host contract for phase 2: turning a recovered call into a host order.
- * Declared now so the boundary is fixed; no adapter is bound yet.
+ * Turning a recovered call into a host order. Bound to
+ * app/HostAdapters/TamasYarOrderGateway in this host; a standalone
+ * install binds its own (or none, and conversion is unavailable).
  */
 interface OrderGateway
 {

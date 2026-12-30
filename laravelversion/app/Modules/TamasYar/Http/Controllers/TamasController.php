@@ -159,6 +159,99 @@ class TamasController extends Controller
         return back()->with('success', __('shop.messages.saved'));
     }
 
+    public function updateTemplate(Request $request, int $id)
+    {
+        $fields = $request->validate([
+            'name' => 'required|string|max:120',
+            'channel' => 'required|in:'.implode(',', TamasYar::TEMPLATE_CHANNELS),
+            'body' => 'required|string|max:1000',
+        ]);
+        $this->enabledModule($request)->updateTemplate($id, $fields['name'], $fields['channel'], $fields['body']);
+
+        return back()->with('success', __('shop.messages.saved'));
+    }
+
+    /** Identity, auto-send rules and channel keys (admin, encrypted). */
+    public function messaging(Request $request)
+    {
+        $rules = [
+            'business_name' => 'nullable|string|max:120',
+            'link' => 'nullable|url:http,https|max:500',
+            'auto_channel' => 'required|in:'.implode(',', TamasYar::TEMPLATE_CHANNELS),
+            'daily_cap' => 'required|integer|min:1|max:20',
+        ];
+        foreach (TamasYar::TEMPLATE_CHANNELS as $channel) {
+            $rules[$channel.'_url'] = 'nullable|url:http,https|max:500';
+            $rules[$channel.'_key'] = 'nullable|string|max:500';
+            $rules[$channel.'_sender'] = 'nullable|string|max:60';
+        }
+        $fields = $request->validate($rules);
+        $module = $this->module($request, adminOnly: true);
+        $module->saveMessagingPolicy(
+            $fields['business_name'] ?? '', $fields['link'] ?? '',
+            $request->boolean('auto_send'), $fields['auto_channel'], $fields['daily_cap'],
+        );
+        $module->saveMessengerSettings($fields, $request->boolean('clear_keys'));
+
+        return back()->with('success', __('shop.messages.saved'));
+    }
+
+    public function autoSend(Request $request)
+    {
+        $counts = $this->enabledModule($request)->autoSendDue();
+
+        return back()->with('success', __('tamasyar::tamasyar.messages.auto_sent', $counts));
+    }
+
+    public function send(Request $request, int $id)
+    {
+        $fields = $request->validate([
+            'template_id' => 'nullable|integer',
+            'channel' => 'nullable|in:'.implode(',', TamasYar::TEMPLATE_CHANNELS),
+        ]);
+        $message = $this->enabledModule($request)->sendMessage(
+            $id, $fields['template_id'] ?? null, $fields['channel'] ?? null, $request->user()->id
+        );
+
+        return back()->with('success', __('tamasyar::tamasyar.messages.send_'.$message->status));
+    }
+
+    public function reply(Request $request, int $id)
+    {
+        $fields = $request->validate(['note' => 'nullable|string|max:500']);
+        $this->enabledModule($request)->markReplied($id, $request->user()->id, $fields['note'] ?? null);
+
+        return back()->with('success', __('tamasyar::tamasyar.messages.replied'));
+    }
+
+    public function callback(Request $request, int $id)
+    {
+        $fields = $request->validate([
+            'callback_at' => 'nullable|date',
+            'note' => 'nullable|string|max:500',
+        ]);
+        $this->enabledModule($request)->scheduleCallback(
+            $id,
+            ! empty($fields['callback_at']) ? Carbon::parse($fields['callback_at']) : null,
+            $request->user()->id, $fields['note'] ?? null,
+        );
+
+        return back()->with('success', __('tamasyar::tamasyar.messages.callback_saved'));
+    }
+
+    public function convert(Request $request, int $id)
+    {
+        $fields = $request->validate([
+            'title' => 'nullable|string|max:255',
+            'amount' => 'required|integer|min:1|max:999999999999',
+            'qty' => 'nullable|integer|min:1|max:100000',
+            'note' => 'nullable|string|max:500',
+        ]);
+        $call = $this->enabledModule($request)->convertToOrder($id, $fields, $request->user()->id);
+
+        return back()->with('success', __('tamasyar::tamasyar.messages.converted', ['order' => $call->order_id]));
+    }
+
     // ---- Signed Issabel/Asterisk webhook ----
 
     /**

@@ -3,7 +3,11 @@
 namespace App\Modules\TamasYar;
 
 use App\Modules\TamasYar\Contracts\CustomerDirectory;
+use App\Modules\TamasYar\Contracts\Messenger;
+use App\Modules\TamasYar\Contracts\OrderGateway;
 use App\Modules\TamasYar\Contracts\TeamDirectory;
+use App\Modules\TamasYar\Messengers\HttpMessenger;
+use App\Modules\TamasYar\Messengers\MockMessenger;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -15,11 +19,20 @@ use Illuminate\Validation\ValidationException;
 /**
  * Tamas Yar (تماس‌یار): missed-call follow-up beside the order core.
  *
- * Phase 1 is intake + queue only: a signed Issabel/Asterisk webhook
+ * Phase 1 is intake + queue: a signed Issabel/Asterisk webhook
  * (CDR-shaped payloads are adapted here), CSV import, manual panel entry
  * and a local simulator all land in one deduped follow-up queue with
- * priority, an SLA deadline, a next action and a due time. Nothing is
- * sent to the caller in this phase; templates are stored for phase 2.
+ * priority, an SLA deadline, a next action and a due time.
+ *
+ * Phase 2 adds the follow-up itself: editable templates rendered with
+ * {shop}/{number}/{name}/{link}, sending through the Messenger contract
+ * (MockMessenger by default — real sending only when the shop saved its
+ * own channel endpoint+key in the encrypted panel settings or .env),
+ * auto-send rules (business hours only, a daily cap per number, stop
+ * after a reply or recovery, one automatic message per call), callback
+ * scheduling with panel reminders, and conversion to a host order
+ * through the OrderGateway contract with a two-way link. Every send
+ * attempt — mock, sent, failed or skipped — is logged.
  *
  * Webhook contract: POST /hooks/calls/{shop} with headers
  * X-Tamas-Timestamp (unix seconds, ±5 minutes) and X-Tamas-Signature:
@@ -54,10 +67,16 @@ class TamasYar
 
     private ?TeamDirectory $team;
 
-    public function __construct(public readonly int $shop, ?CustomerDirectory $customers = null, ?TeamDirectory $team = null)
+    private ?Messenger $messenger;
+
+    private ?OrderGateway $orders;
+
+    public function __construct(public readonly int $shop, ?CustomerDirectory $customers = null, ?TeamDirectory $team = null, ?Messenger $messenger = null, ?OrderGateway $orders = null)
     {
         $this->customers = $customers ?? (app()->bound(CustomerDirectory::class) ? app(CustomerDirectory::class) : null);
         $this->team = $team ?? (app()->bound(TeamDirectory::class) ? app(TeamDirectory::class) : null);
+        $this->messenger = $messenger ?? (app()->bound(Messenger::class) ? app(Messenger::class) : null);
+        $this->orders = $orders ?? (app()->bound(OrderGateway::class) ? app(OrderGateway::class) : null);
     }
 
     /** Own tables only, always scoped to the shop. */
@@ -320,7 +339,7 @@ class TamasYar
         $externalId = ! empty($data['external_id']) ? (string) $data['external_id'] : null;
         $name = ! empty($data['caller_name']) ? trim((string) $data['caller_name']) : null;
 
-        return DB::transaction(function () use ($data, $source, $number, $calledAt, $externalId, $name) {
+        $result = DB::transaction(function () use ($data, $source, $number, $calledAt, $externalId, $name) {
             if ($externalId !== null) {
                 $seen = $this->rows('calls')->where('external_id', $externalId)->first();
                 if ($seen !== null) {
@@ -375,6 +394,16 @@ class TamasYar
 
             return ['call' => $this->call($id), 'duplicate' => false, 'merged' => false];
         });
+        // A fresh PBX call gets its automatic message right away when
+        // the shop turned auto-send on; the rules inside sendMessage
+        // (hours, cap, stop, once per call) decide whether it goes out.
+        // Outside the transaction: sending must never hold the intake.
+        if ($source === 'webhook' && ! $result['duplicate'] && $this->enabled() && $this->autoSendEnabled()) {
+            $this->sendMessage((int) $result['call']->id, auto: true);
+            $result['call'] = $this->call((int) $result['call']->id);
+        }
+
+        return $result;
     }
 
     /** Repeat callers and known customers first, then the freshest. */
@@ -572,7 +601,7 @@ class TamasYar
         ]);
     }
 
-    // ---- Message templates (stored now, sent from phase 2) ----
+    // ---- Message templates ----
 
     public function templates(): Collection
     {
@@ -594,5 +623,343 @@ class TamasYar
         $this->rows('templates')->find($id) ?? abort(404);
         $this->rows('templates')->where('id', $id)
             ->update(['active' => $active ? 1 : 0, 'updated_at' => now()]);
+    }
+
+    public function updateTemplate(int $id, string $name, string $channel, string $body): void
+    {
+        $this->check(in_array($channel, self::TEMPLATE_CHANNELS, true), __('tamasyar::tamasyar.errors.invalid_status'));
+        $this->rows('templates')->find($id) ?? abort(404);
+        $this->rows('templates')->where('id', $id)->update([
+            'name' => $name, 'channel' => $channel, 'body' => $body, 'updated_at' => now(),
+        ]);
+    }
+
+    /** First active template for a channel (the auto-send default). */
+    public function defaultTemplate(string $channel): ?object
+    {
+        return $this->rows('templates')->where('channel', $channel)
+            ->where('active', 1)->orderBy('id')->first();
+    }
+
+    // ---- Messaging settings: identity, auto-send rules, channel keys ----
+
+    public function businessName(): string
+    {
+        return $this->setting('tamasyar.business_name') ?? '';
+    }
+
+    public function shopLink(): string
+    {
+        return $this->setting('tamasyar.link') ?? '';
+    }
+
+    /** Auto-send is opt-in on top of the module toggle; default off. */
+    public function autoSendEnabled(): bool
+    {
+        return $this->setting('tamasyar.auto_send') === '1';
+    }
+
+    public function autoChannel(): string
+    {
+        $channel = $this->setting('tamasyar.auto_channel');
+
+        return in_array($channel, self::TEMPLATE_CHANNELS, true) ? $channel : 'sms';
+    }
+
+    /** Successful/mock messages per number per day; auto-send cap. */
+    public function dailyCap(): int
+    {
+        return max(1, (int) ($this->setting('tamasyar.daily_cap') ?? 2));
+    }
+
+    public function saveMessagingPolicy(string $businessName, string $link, bool $autoSend, string $autoChannel, int $dailyCap): void
+    {
+        $this->check(in_array($autoChannel, self::TEMPLATE_CHANNELS, true), __('tamasyar::tamasyar.errors.invalid_status'));
+        $this->putSetting('tamasyar.business_name', trim($businessName));
+        $this->putSetting('tamasyar.link', trim($link));
+        $this->putSetting('tamasyar.auto_send', $autoSend ? '1' : '0');
+        $this->putSetting('tamasyar.auto_channel', $autoChannel);
+        $this->putSetting('tamasyar.daily_cap', (string) max(1, $dailyCap));
+    }
+
+    /**
+     * Channel endpoints/keys: encrypted panel setting wins, .env
+     * (config/tamasyar.php) is the self-hosted fallback. Keys are
+     * sms_url/sms_key/sms_sender, whatsapp_*, telegram_*, bale_*.
+     *
+     * @return array<string, ?string>
+     */
+    public function messengerSettings(): array
+    {
+        $settings = [];
+        foreach (self::TEMPLATE_CHANNELS as $channel) {
+            foreach (['url', 'key', 'sender'] as $part) {
+                $settings[$channel.'_'.$part] = config('tamasyar.messenger.'.$channel.'_'.$part);
+            }
+        }
+        $cipher = $this->setting('tamasyar.messenger');
+        if ($cipher !== null) {
+            try {
+                $saved = json_decode(Crypt::decryptString($cipher), true) ?: [];
+                foreach ($settings as $key => $value) {
+                    if (! empty($saved[$key])) {
+                        $settings[$key] = (string) $saved[$key];
+                    }
+                }
+            } catch (DecryptException) {
+                // Unreadable panel keys fall back to env/mock, never crash.
+            }
+        }
+
+        return $settings;
+    }
+
+    /** Merge non-empty values into the encrypted panel setting. */
+    public function saveMessengerSettings(array $values, bool $clear = false): void
+    {
+        if ($clear) {
+            $this->rows('settings')->where('key', 'tamasyar.messenger')->delete();
+
+            return;
+        }
+        $saved = [];
+        $cipher = $this->setting('tamasyar.messenger');
+        if ($cipher !== null) {
+            try {
+                $saved = json_decode(Crypt::decryptString($cipher), true) ?: [];
+            } catch (DecryptException) {
+                $saved = [];
+            }
+        }
+        foreach (self::TEMPLATE_CHANNELS as $channel) {
+            foreach (['url', 'key', 'sender'] as $part) {
+                $key = $channel.'_'.$part;
+                if (isset($values[$key]) && trim((string) $values[$key]) !== '') {
+                    $saved[$key] = trim((string) $values[$key]);
+                }
+            }
+        }
+        $this->putSetting('tamasyar.messenger', Crypt::encryptString(
+            json_encode($saved, JSON_THROW_ON_ERROR)
+        ));
+    }
+
+    /** Real sending needs both an endpoint and a key for the channel. */
+    public function channelConfigured(string $channel): bool
+    {
+        $settings = $this->messengerSettings();
+
+        return ! empty($settings[$channel.'_url']) && ! empty($settings[$channel.'_key']);
+    }
+
+    // ---- Sending ----
+
+    /** Render {shop} {number} {name} {link} for one call. */
+    public function renderTemplate(string $body, object $call): string
+    {
+        return strtr($body, [
+            '{shop}' => $this->businessName(),
+            '{number}' => (string) $call->caller_number,
+            '{name}' => (string) ($call->caller_name ?? ''),
+            '{link}' => $this->shopLink(),
+        ]);
+    }
+
+    private function messengerFor(string $channel): Messenger
+    {
+        if ($this->messenger !== null) {
+            return $this->messenger;
+        }
+
+        return $this->channelConfigured($channel)
+            ? new HttpMessenger($this->messengerSettings())
+            : new MockMessenger;
+    }
+
+    public function sentToday(string $number): int
+    {
+        return $this->rows('messages')->where('number', $number)
+            ->whereIn('status', ['mock', 'sent'])
+            ->where('created_at', '>=', now()->startOfDay())->count();
+    }
+
+    /**
+     * Send (or log why not) one follow-up message. Rules: a reply,
+     * recovery, conversion or closure stops every send; automatic
+     * sends additionally run only in business hours, under the daily
+     * cap for the number, and at most once per call. Without channel
+     * keys the messenger is the mock and the log says so. Returns the
+     * logged row: status mock|sent|failed|skipped, detail = reason.
+     */
+    public function sendMessage(int $id, ?int $templateId = null, ?string $channel = null, ?int $actorId = null, bool $auto = false): object
+    {
+        $call = $this->call($id);
+        $template = $templateId !== null
+            ? $this->rows('templates')->find($templateId)
+            : $this->defaultTemplate($channel ?? $this->autoChannel());
+        $channel = $template->channel ?? $channel ?? $this->autoChannel();
+        $body = $template !== null ? $this->renderTemplate($template->body, $call) : null;
+
+        $skip = null;
+        if (! $this->enabled()) {
+            $skip = 'module_off';
+        } elseif ($call->replied_at !== null || in_array($call->status, ['recovered', 'converted', 'closed'], true)) {
+            $skip = 'stopped';
+        } elseif ($template === null) {
+            $skip = 'no_template';
+        } elseif ($auto && ! $this->inBusinessHours(now())) {
+            $skip = 'outside_business_hours';
+        } elseif ($auto && $this->sentToday((string) $call->caller_number) >= $this->dailyCap()) {
+            $skip = 'daily_cap';
+        } elseif ($auto && $this->rows('messages')->where('missed_call_id', $id)
+            ->where('auto', 1)->whereIn('status', ['mock', 'sent'])->exists()) {
+            $skip = 'already_sent';
+        }
+
+        if ($skip !== null) {
+            $status = 'skipped';
+            $detail = $skip;
+        } else {
+            $messenger = $this->messengerFor($channel);
+            $result = $messenger->send($this->shop, $channel, (string) $call->caller_number, (string) $body);
+            $status = $result['ok'] ? ($messenger instanceof MockMessenger ? 'mock' : 'sent') : 'failed';
+            $detail = $result['detail'] ?? null;
+        }
+
+        $messageId = $this->add('messages', [
+            'missed_call_id' => $id,
+            'template_id' => $template->id ?? null,
+            'channel' => $channel,
+            'number' => $call->caller_number,
+            'body' => $body,
+            'status' => $status,
+            'detail' => $detail,
+            'auto' => $auto ? 1 : 0,
+            'user_id' => $actorId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->log($id, 'message', $status.($detail !== null ? ':'.$detail : ''), $body, $actorId);
+        if (in_array($status, ['mock', 'sent'], true)) {
+            $this->rows('calls')->where('id', $id)->update([
+                'first_response_at' => $call->first_response_at ?? now(),
+                'status' => $call->status === 'new' ? 'in_progress' : $call->status,
+                'next_action' => $call->status === 'new'
+                    ? __('tamasyar::tamasyar.next_actions.in_progress') : $call->next_action,
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $this->rows('messages')->find($messageId);
+    }
+
+    /**
+     * Scheduled sweep: one automatic message for every open call that
+     * never got one. Returns per-status counts; all zero while the
+     * module or auto-send is off.
+     */
+    public function autoSendDue(): array
+    {
+        $counts = ['mock' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
+        if (! $this->enabled() || ! $this->autoSendEnabled()) {
+            return $counts;
+        }
+        $calls = $this->rows('calls')->whereIn('status', self::OPEN_STATUSES)
+            ->whereNull('replied_at')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('tamasyar_messages')
+                ->whereColumn('tamasyar_messages.missed_call_id', 'tamasyar_calls.id')
+                ->where('tamasyar_messages.auto', 1)
+                ->whereIn('tamasyar_messages.status', ['mock', 'sent']))
+            ->orderByDesc('priority')->orderBy('due_at')->limit(100)->get();
+        foreach ($calls as $call) {
+            $counts[$this->sendMessage((int) $call->id, auto: true)->status]++;
+        }
+
+        return $counts;
+    }
+
+    public function messages(int $id): Collection
+    {
+        $this->call($id);
+
+        return $this->rows('messages')->where('missed_call_id', $id)
+            ->orderByDesc('id')->get();
+    }
+
+    /** The customer answered: automatic (and manual) sending stops. */
+    public function markReplied(int $id, ?int $actorId = null, ?string $note = null): object
+    {
+        $call = $this->call($id);
+        $this->rows('calls')->where('id', $id)->update([
+            'replied_at' => $call->replied_at ?? now(),
+            'status' => $call->status === 'new' ? 'in_progress' : $call->status,
+            'updated_at' => now(),
+        ]);
+        $this->log($id, 'reply', 'replied', $note, $actorId);
+
+        return $this->call($id);
+    }
+
+    // ---- Callback scheduling ----
+
+    public function scheduleCallback(int $id, ?Carbon $at, ?int $actorId = null, ?string $note = null): object
+    {
+        $call = $this->call($id);
+        $this->rows('calls')->where('id', $id)->update([
+            'callback_at' => $at,
+            'due_at' => $at ?? $call->due_at,
+            'status' => $at !== null && $call->status === 'new' ? 'in_progress' : $call->status,
+            'next_action' => $at !== null
+                ? __('tamasyar::tamasyar.next_actions.callback') : $call->next_action,
+            'updated_at' => now(),
+        ]);
+        $this->log($id, 'callback', $at?->format('Y-m-d H:i'), $note, $actorId);
+
+        return $this->call($id);
+    }
+
+    /** Panel reminder list: callbacks whose time has come, still open. */
+    public function dueCallbacks(): Collection
+    {
+        return $this->rows('calls')->whereIn('status', self::OPEN_STATUSES)
+            ->whereNotNull('callback_at')->where('callback_at', '<=', now())
+            ->orderBy('callback_at')->limit(50)->get();
+    }
+
+    public function upcomingCallbacks(): Collection
+    {
+        return $this->rows('calls')->whereIn('status', self::OPEN_STATUSES)
+            ->whereNotNull('callback_at')->orderBy('callback_at')->limit(50)->get();
+    }
+
+    // ---- Conversion to a host order ----
+
+    /**
+     * Convert a recovered call through the OrderGateway contract.
+     * Idempotent: a call that already has an order returns it. The
+     * module stores order_id; the host adapter links back from the
+     * order (external_id/source note), so the link is two-way.
+     */
+    public function convertToOrder(int $id, array $input, ?int $actorId = null): object
+    {
+        $call = $this->call($id);
+        if ($call->order_id !== null) {
+            return $call;
+        }
+        $this->check($this->orders !== null, __('tamasyar::tamasyar.errors.no_order_gateway'));
+        $this->check(! empty($input['amount']) && (int) $input['amount'] > 0,
+            __('tamasyar::tamasyar.errors.order_amount'));
+        $orderId = $this->orders->createOrderFromCall($this->shop, $call, $input);
+        $this->rows('calls')->where('id', $id)->update([
+            'order_id' => $orderId,
+            'status' => 'converted',
+            'next_action' => __('tamasyar::tamasyar.next_actions.converted'),
+            'first_response_at' => $call->first_response_at ?? now(),
+            'resolved_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->log($id, 'convert', (string) $orderId, $input['note'] ?? null, $actorId);
+
+        return $this->call($id);
     }
 }
