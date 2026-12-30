@@ -31,6 +31,19 @@ $last=$s->rows('inbox_events')->where('channel',$channel)->max('created_at');
 @endif
 </details>
 @endforeach</details>
+<details><summary>{{ __('shop.chat_order.title') }} · {{ (new App\ChatOrder($s))->configured() ? __('shop.chat_order.configured') : __('shop.chat_order.needs_setup') }}</summary>
+<p>{{ __('shop.chat_order.hint') }}</p>
+<p>{{ __('shop.chat_order.endpoint_path') }}</p><code dir="ltr">POST /api/chat/orders/{{$s->shop}}</code>
+<form action="/workspace/chat-order/settings" method="post" autocomplete="off">@csrf
+<label>{{ __('shop.chat_order.secret') }}<input type="password" name="chat_secret" minlength="16" autocomplete="new-password" required></label>
+<button>{{ __('shop.chat_order.save') }}</button>
+</form>
+@if((new App\ChatOrder($s))->configured())
+<form action="/workspace/chat-order/settings" method="post" onsubmit='return confirm(@js(__('shop.chat_order.confirm_disconnect')))'>@csrf
+<button name="disconnect" value="1">{{ __('shop.chat_order.disconnect') }}</button>
+</form>
+@endif
+</details>
 <details><summary>{{ __('shop.inbox.comment_rule') }}</summary>
 <form method="post" action="/workspace/comment-rule">@csrf
 <label>{{ __('shop.inbox.rule_name') }}<input required name="name" maxlength="60"></label>

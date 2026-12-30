@@ -12,10 +12,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->preventRequestForgery(except: ['hooks/*']);
+        $middleware->preventRequestForgery(except: ['hooks/*', 'api/chat/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['secret', 'token', 'verify']);
+        $exceptions->dontFlash(['secret', 'token', 'verify', 'chat_secret']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

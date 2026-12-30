@@ -15,6 +15,12 @@ return [
         'sms_key' => env('NOBATYAR_SMS_KEY'),
         'sms_sender' => env('NOBATYAR_SMS_SENDER'),
     ],
+    // Chat order API (سفارش از چت): the encrypted panel setting wins;
+    // this env secret is only a fallback for the named shop.
+    'chat_order' => [
+        'shop' => (int) env('CHAT_ORDER_SHOP_ID', 1),
+        'secret' => env('CHAT_ORDER_API_SECRET'),
+    ],
     'social' => [
         'shop' => (int) env('SOCIAL_SHOP_ID', 1),
         'telegram' => env('TELEGRAM_WEBHOOK_SECRET'),

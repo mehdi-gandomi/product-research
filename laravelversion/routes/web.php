@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ChatOrderController;
 use App\Http\Controllers\DirectController;
 use App\Http\Controllers\EstelamController;
 use App\Http\Controllers\IntakeController;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Route;
 Route::view('/', 'start')->name('home');
 Route::redirect('/login', '/admin/login')->name('login');
 Route::middleware('auth')->group(function () {
+    // Chat order API panel setting (before the generic /workspace/{action}).
+    Route::post('/workspace/chat-order/settings', [ChatOrderController::class, 'settings'])->name('chat.settings');
     // Estelam Yar panel actions (before the generic /workspace/{action}).
     Route::controller(EstelamController::class)->group(function () {
         Route::post('/workspace/estelam/toggle', 'toggle')->name('estelam.toggle');
@@ -95,3 +98,8 @@ Route::match(['get', 'post'], '/book/{shop}/{booking}/callback', [NobatControlle
     ->whereNumber(['shop', 'booking'])->middleware('throttle:30,1')->name('booking.callback');
 
 Route::post('/api/orders/analyze', OrderDraftController::class)->middleware(['auth', 'throttle:10,1']);
+
+// Signed "order from chat" API for a future Dadban Sales connection:
+// HMAC signature + timestamp window + idempotency key (App\ChatOrder).
+Route::post('/api/chat/orders/{shop}', [ChatOrderController::class, 'store'])
+    ->whereNumber('shop')->middleware('throttle:60,1')->name('chat.orders.store');
